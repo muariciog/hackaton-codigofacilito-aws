@@ -30,7 +30,7 @@ async function load() {
         if (idx === 1) {
           const dot = document.createElement('span');
           dot.className = 'lb-color-dot';
-          dot.style.backgroundColor = row.snake_color || '#22c55e';
+          dot.style.backgroundColor = row.snakeColor || '#22c55e';
           td.append(dot, document.createTextNode(value));
         } else {
           td.textContent = value;

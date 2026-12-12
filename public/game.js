@@ -392,7 +392,7 @@ populateCategorySelect();
 
 if (startBtn) startBtn.addEventListener('click', () => { if (!started) startGame(); });
 
-initAuth().then(user => { if (user?.snake_color) setSnakeColor(user.snake_color); });
+initAuth().then(user => { if (user?.snakeColor) setSnakeColor(user.snakeColor); });
 initLeaderboard();
 
 resizeCanvas();

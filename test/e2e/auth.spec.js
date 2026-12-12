@@ -1,9 +1,16 @@
 import { test, expect } from '@playwright/test';
 
+const FAKE_USER = { username: 'Simulado', email: 'sim@example.com', snakeColor: '#ff00ff' };
+
 test.describe('auth', () => {
-  test('auth: bloquea el juego sin sesión activa', async ({ page }) => {
+  test('auth: sin sesión muestra solo Google y bloquea el juego', async ({ page }) => {
+    await page.route('**/api/me', route => route.fulfill({ status: 401, json: { error: 'No autenticado' } }));
     await page.goto('/');
+
     await expect(page.locator('#authOverlay')).toBeVisible();
+    await expect(page.locator('#googleLogin')).toBeVisible();
+    await expect(page.locator('#googleLogin')).toHaveAttribute('href', '/auth/login');
+    await expect(page.locator('#userBar')).toBeHidden();
 
     await page.keyboard.press('Space');
 
@@ -13,33 +20,16 @@ test.describe('auth', () => {
     await expect(page.locator('#score')).toHaveText('0');
   });
 
-  test('auth: registro habilita la partida y logout la bloquea de nuevo', async ({ page }) => {
-    const username = `e2e${Date.now()}`;
+  test('auth: con sesión simulada muestra el usuario y arranca la partida', async ({ page }) => {
+    await page.route('**/api/me', route => route.fulfill({ status: 200, json: FAKE_USER }));
     await page.goto('/');
-    await page.locator('#authTabRegister').click();
-    await page.locator('#authUsername').fill(username);
-    await page.locator('#authPassword').fill('secreto123');
-    await page.locator('#authSubmit').click();
 
     await expect(page.locator('#authOverlay')).toBeHidden();
     await expect(page.locator('#userBar')).toBeVisible();
-    await expect(page.locator('#userName')).toHaveText(username);
+    await expect(page.locator('#userName')).toHaveText(FAKE_USER.username);
+    await expect(page.locator('#snakeColor')).toHaveValue(FAKE_USER.snakeColor);
 
     await page.keyboard.press('Space');
     await expect(page.locator('#startOverlay')).toHaveClass(/hidden/);
-
-    await page.locator('#logoutBtn').click();
-    await expect(page.locator('#authOverlay')).toBeVisible();
-    await expect(page.locator('#userBar')).toBeHidden();
-  });
-
-  test('auth: rechaza credenciales inválidas', async ({ page }) => {
-    await page.goto('/');
-    await page.locator('#authUsername').fill(`noexiste${Date.now()}`);
-    await page.locator('#authPassword').fill('incorrecta');
-    await page.locator('#authSubmit').click();
-
-    await expect(page.locator('#authError')).toHaveText('Credenciales inválidas');
-    await expect(page.locator('#authOverlay')).toBeVisible();
   });
 });
