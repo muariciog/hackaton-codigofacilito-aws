@@ -26,6 +26,9 @@ cdk.context.json
 *.log
 npm-debug.log*
 
+# Documentación interna
+PLAN.md
+
 # SO / editor
 .DS_Store
 .idea/
