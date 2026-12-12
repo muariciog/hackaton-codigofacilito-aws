@@ -7,24 +7,26 @@
     "dev": "node server.js",
     "test": "node --test test/**/*.test.js",
     "test:core": "node --test test/snake-core.test.js test/public-questions.test.js",
+    "test:store": "node --test test/store.test.js",
     "test:api": "node --test test/api.test.js",
     "test:e2e": "playwright test",
     "lint": "echo 'No linter configured yet'",
     "verify:hito0": "npm run test:core",
-    "verify:hito1": "npm run test:core && npm run test:api",
+    "verify:hito1": "npm run test:core && npm run test:store && npm run test:api",
     "verify:hito2": "npm run test:e2e -- --grep=auth",
     "verify:hito3": "npm run test:e2e -- --grep=leaderboard",
     "verify:hito4": "npm run test:api && npm run test:e2e -- --grep=color"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/lib-dynamodb": "^3.1189.0",
+    "aws-jwt-verify": "^5.2.1",
+    "cookie-parser": "^1.4.7",
     "express": "^4.21.2",
-    "better-sqlite3": "^11.8.1",
-    "jsonwebtoken": "^9.0.2",
-    "bcryptjs": "^2.4.3",
-    "cookie-parser": "^1.4.7"
+    "serverless-http": "^4.0.0"
   },
   "devDependencies": {
-    "serve": "^14.2.0",
-    "@playwright/test": "^1.49.1"
+    "@playwright/test": "^1.49.1",
+    "serve": "^14.2.0"
   }
 }
