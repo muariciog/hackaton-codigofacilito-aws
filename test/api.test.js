@@ -160,6 +160,16 @@ describe('API Hito 1', () => {
     assert.equal((await me.json()).username, 'User bob');
   });
 
+  it('GET /auth/callback devuelve 401 si el canje del code falla', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    exchangeImpl = async () => { throw new Error('boom'); };
+    const res = await request('/auth/callback?code=abc&state=st1', {
+      redirect: 'manual',
+      cookies: 'oauth_state=st1; oauth_verifier=v1; oauth_nonce=n1',
+    });
+    assert.equal(res.status, 401);
+  });
+
   it('GET /auth/callback rechaza un id_token con nonce distinto', async () => {
     exchangeImpl = async () => ({ id_token: 'test-token:bob:otro' });
     const res = await request('/auth/callback?code=abc&state=st1', {

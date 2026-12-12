@@ -2,6 +2,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../src/store/memory.js';
 import { scoreKey } from '../src/store/dynamo.js';
+import { useDynamo } from '../src/store.js';
 
 describe('Store en memoria', () => {
   let store;
@@ -55,6 +56,18 @@ describe('Store en memoria', () => {
     assert(aws.every(r => r.category === 'aws'));
   });
 
+  it('desempata puntajes iguales por createdAt descendente, como el SK de DynamoDB', async () => {
+    await store.addScore({
+      score: 5, category: 'aws', username: 'primero', snakeColor: '#111111',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    await store.addScore({
+      score: 5, category: 'aws', username: 'segundo', snakeColor: '#222222',
+      createdAt: '2026-01-01T00:00:01.000Z',
+    });
+    assert.deepEqual((await store.topScores('aws')).map(r => r.username), ['segundo', 'primero']);
+  });
+
   it('devuelve el snapshot de username y snakeColor en el leaderboard', async () => {
     await store.addScore({
       score: 7,
@@ -70,6 +83,21 @@ describe('Store en memoria', () => {
       snakeColor: '#112233',
       date: '2026-01-01T00:00:00.000Z',
     }]);
+  });
+});
+
+describe('Selección de store por entorno', () => {
+  it('usa memoria por defecto en local', () => {
+    assert.equal(useDynamo({}), false);
+  });
+
+  it('respeta STORE explícito', () => {
+    assert.equal(useDynamo({ STORE: 'dynamo' }), true);
+    assert.equal(useDynamo({ STORE: 'memory', USERS_TABLE: 'u', SCORES_TABLE: 's' }), false);
+  });
+
+  it('usa DynamoDB en Lambda cuando están las tablas, aunque falte STORE', () => {
+    assert.equal(useDynamo({ USERS_TABLE: 'u', SCORES_TABLE: 's' }), true);
   });
 });
 

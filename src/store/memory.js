@@ -28,7 +28,7 @@ export function createMemoryStore() {
     async topScores(category, limit = 10) {
       return scores
         .filter(s => category === 'all' || s.category === category)
-        .sort((a, b) => b.score - a.score || a.createdAt.localeCompare(b.createdAt))
+        .sort((a, b) => b.score - a.score || b.createdAt.localeCompare(a.createdAt))
         .slice(0, limit)
         .map(({ username, score, category, snakeColor, createdAt }) => ({
           username, score, category, snakeColor, date: createdAt,
