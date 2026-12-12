@@ -262,7 +262,7 @@
     .category-select:hover { border-color: var(--acid-cyan); background: var(--bg-elevated); }
     .category-select:focus { outline: none; border-color: var(--acid-cyan); box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.25); }
 
-    /* ===== AUTH (LOGIN / REGISTRO) ===== */
+    /* ===== AUTH (SOLO GOOGLE) ===== */
     .auth-overlay {
       position: fixed; inset: 0; z-index: 200;
       display: flex; align-items: center; justify-content: center;
@@ -280,37 +280,22 @@
       font-size: calc(1.1rem * var(--fs-scale)); font-weight: 700;
       text-align: center; margin-bottom: 18px;
     }
-    .auth-tabs { display: flex; gap: 6px; margin-bottom: 18px; }
-    .auth-tab {
-      flex: 1; appearance: none; background: var(--bg-surface);
-      border: 1px solid rgba(6, 182, 212, 0.2); color: var(--text-muted);
-      font-family: 'Space Grotesk', system-ui, sans-serif; font-weight: 600;
-      font-size: calc(0.7rem * var(--fs-scale)); padding: 8px;
-      border-radius: var(--radius-sm); cursor: pointer;
-      transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
-    }
-    .auth-tab.active { background: rgba(6, 182, 212, 0.15); border-color: var(--acid-cyan); color: var(--acid-cyan); }
-    .auth-tab:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.25); }
-    .auth-form { display: flex; flex-direction: column; gap: 10px; }
-    .auth-field { display: flex; flex-direction: column; gap: 6px; }
-    .auth-field label {
+    .btn-google {
+      display: flex; align-items: center; justify-content: center;
+      width: 100%; padding: 12px 20px; border-radius: var(--radius-md);
+      background: #ffffff; color: #1f2937; text-decoration: none;
       font-family: 'Space Grotesk', system-ui, sans-serif;
-      font-size: calc(0.6rem * var(--fs-scale)); font-weight: 600;
-      color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;
+      font-size: calc(0.9rem * var(--fs-scale)); font-weight: 600;
+      box-shadow: 0 4px 16px -4px rgba(0, 0, 0, 0.4);
+      transition: transform var(--transition-fast), box-shadow var(--transition-fast);
     }
-    .auth-field input {
-      padding: 10px 12px; background: var(--bg-surface);
-      border: 1px solid rgba(6, 182, 212, 0.25); border-radius: var(--radius-sm);
-      color: var(--text-primary); font-family: 'IBM Plex Mono', monospace;
-      font-size: calc(0.8rem * var(--fs-scale));
-    }
-    .auth-field input:focus { outline: none; border-color: var(--acid-cyan); box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.25); }
+    .btn-google:hover { transform: translateY(-2px); box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.5); }
+    .btn-google:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.4); }
     .auth-error {
       color: var(--danger); font-size: calc(0.7rem * var(--fs-scale));
-      text-align: center; min-height: 1.2em; line-height: 1.2;
+      text-align: center; min-height: 1.2em; line-height: 1.2; margin-top: 12px;
     }
-    .auth-submit { width: 100%; margin-top: 4px; }
-    .auth-submit:disabled { opacity: 0.6; cursor: wait; transform: none; }
+    .auth-submit { width: 100%; margin-top: 12px; }
     .auth-hint {
       text-align: center; font-size: calc(0.6rem * var(--fs-scale));
       color: var(--text-muted); margin-top: 12px;
@@ -412,27 +397,13 @@
     </div>
   </header>
 
-  <!-- AUTH OVERLAY (LOGIN / REGISTRO) -->
+  <!-- AUTH SCREEN (SOLO GOOGLE) -->
   <div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authTitle">
     <div class="auth-card">
       <h2 class="auth-title" id="authTitle">Inicia sesión para jugar</h2>
-      <div class="auth-tabs" role="tablist" aria-label="Modo de autenticación">
-        <button class="auth-tab active" id="authTabLogin" type="button" role="tab" aria-selected="true">Iniciar Sesión</button>
-        <button class="auth-tab" id="authTabRegister" type="button" role="tab" aria-selected="false">Registrarse</button>
-      </div>
-      <form class="auth-form" id="authForm">
-        <div class="auth-field">
-          <label for="authUsername">Usuario</label>
-          <input id="authUsername" name="username" type="text" autocomplete="username" required minlength="3" maxlength="30">
-        </div>
-        <div class="auth-field">
-          <label for="authPassword">Contraseña</label>
-          <input id="authPassword" name="password" type="password" autocomplete="current-password" required minlength="6">
-        </div>
-        <p class="auth-error" id="authError" role="alert"></p>
-        <button class="btn-primary auth-submit" id="authSubmit" type="submit">Entrar</button>
-      </form>
-      <p class="auth-hint">La sesión se guarda en una cookie segura (7 días).</p>
+      <a class="btn-google" id="googleLogin" href="/auth/login">Continuar con Google</a>
+      <p class="auth-error" id="authError" role="alert"></p>
+      <p class="auth-hint">Solo se admite el inicio de sesión con Google. La sesión se guarda en una cookie segura.</p>
     </div>
   </div>
 
