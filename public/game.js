@@ -1,5 +1,7 @@
 import { createGame, stepGame, setDirection, answerQuestion, checkAnswer, getPointsForDifficulty, getRandomQuestion, getDifficultyForScore, getGridSize } from './snake-core.js';
 import { CATEGORIES } from './questions.js';
+import { initAuth, isAuthenticated, showAuthOverlay } from './auth.js';
+import { initLeaderboard, refreshLeaderboard } from './leaderboard.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -32,8 +34,8 @@ let running = false;
 let started = false;
 let renderedQuestion = null;
 let selectedCategory = 'general';
-let userSnakeColor = '#22c55e';
 let maxGridSizeReached = 16;
+let scoreSubmitted = false;
 
 // Countdown / Delay state
 let isAnswering = false;
@@ -71,8 +73,32 @@ function rgbToHsl(r, g, b) {
   return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) };
 }
 
-const baseColor = hexToRgb(userSnakeColor);
-const baseHsl = rgbToHsl(baseColor.r, baseColor.g, baseColor.b);
+function hexToHsl(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  return rgbToHsl(r, g, b);
+}
+
+function relativeLuminance(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  const channel = v => {
+    v /= 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+let baseHsl = hexToHsl('#22c55e');
+let lightArena = false;
+
+function setSnakeColor(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
+  baseHsl = hexToHsl(hex);
+  // Colores oscuros sobre fondo oscuro no se ven: usa arena blanca para contrastar.
+  lightArena = relativeLuminance(hex) < 0.2;
+  canvas.style.background = lightArena ? '#ffffff' : '';
+}
+
+document.addEventListener('snake-color-change', e => setSnakeColor(e.detail?.color));
 
 function getCellSize(gridSize) {
   return CANVAS_SIZE / gridSize;
@@ -86,7 +112,7 @@ function resizeCanvas() {
 }
 
 function drawGrid(grid, cell) {
-  ctx.strokeStyle = 'rgba(6, 182, 212, 0.04)';
+  ctx.strokeStyle = lightArena ? 'rgba(15, 23, 42, 0.12)' : 'rgba(6, 182, 212, 0.04)';
   ctx.lineWidth = Math.max(0.5, cell * 0.05);
   for (let i = 0; i <= grid; i++) {
     const pos = i * cell;
@@ -245,10 +271,25 @@ function showRightSidebar() {
   if (rightSidebar) rightSidebar.classList.remove('hidden');
 }
 
+async function submitScore() {
+  if (scoreSubmitted || !gameState) return;
+  scoreSubmitted = true;
+  try {
+    await fetch('/api/scores', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ score: gameState.score, category: gameState.category }),
+    });
+  } catch { /* sin conexión: la partida no se guarda */ }
+  refreshLeaderboard();
+}
+
 function startGame() {
+  if (!isAuthenticated()) { showAuthOverlay(); return; }
   clearCountdown();
   gameState = createGame(0, selectedCategory);
   maxGridSizeReached = 16;
+  scoreSubmitted = false;
   running = true; started = true;
   startOverlay.classList.add('hidden');
   canvasWrapper.classList.remove('game-over');
@@ -258,9 +299,11 @@ function startGame() {
 }
 
 function resetGame() {
+  if (!isAuthenticated()) { showAuthOverlay(); return; }
   clearCountdown();
   gameState = createGame(0, selectedCategory);
   maxGridSizeReached = 16;
+  scoreSubmitted = false;
   running = true; started = true;
   canvasWrapper.classList.remove('game-over');
   startOverlay.classList.add('hidden');
@@ -283,7 +326,7 @@ function gameLoop(timestamp) {
       if (gameState.pendingQuestion) { eatFlashAlpha = 0.35; eatFlashColor = 'rgba(6, 182, 212, 0.5)'; }
     }
     accumulator -= speedMs;
-    if (gameState.gameOver) { running = false; canvasWrapper.classList.add('game-over'); showRightSidebar(); break; } // Show sidebar on game over
+    if (gameState.gameOver) { running = false; canvasWrapper.classList.add('game-over'); showRightSidebar(); submitScore(); break; } // Show sidebar on game over
   }
   draw(); updateUI(); requestAnimationFrame(gameLoop);
 }
@@ -303,6 +346,7 @@ function draw() {
 
 window.addEventListener('keydown', e => {
   if (e.key === ' ') {
+    if (e.target instanceof HTMLInputElement) return;
     e.preventDefault();
     if (!started) startGame();
     else if (gameState?.gameOver) resetGame();
@@ -347,6 +391,9 @@ function populateCategorySelect() {
 populateCategorySelect();
 
 if (startBtn) startBtn.addEventListener('click', () => { if (!started) startGame(); });
+
+initAuth().then(user => { if (user?.snake_color) setSnakeColor(user.snake_color); });
+initLeaderboard();
 
 resizeCanvas();
 requestAnimationFrame(gameLoop);

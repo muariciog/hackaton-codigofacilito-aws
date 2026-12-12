@@ -11,7 +11,10 @@
     "test:e2e": "playwright test",
     "lint": "echo 'No linter configured yet'",
     "verify:hito0": "npm run test:core",
-    "verify:hito1": "npm run test:core && npm run test:api"
+    "verify:hito1": "npm run test:core && npm run test:api",
+    "verify:hito2": "npm run test:e2e -- --grep=auth",
+    "verify:hito3": "npm run test:e2e -- --grep=leaderboard",
+    "verify:hito4": "npm run test:api && npm run test:e2e -- --grep=color"
   },
   "dependencies": {
     "express": "^4.21.2",

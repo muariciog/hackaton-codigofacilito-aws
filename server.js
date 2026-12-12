@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { CATEGORIES } from './public/questions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -16,15 +17,13 @@ const PORT = process.env.PORT || 3000;
 // JWT_SECRET: en producción (AWS/Hito 6) DEBE venir por variable de entorno.
 // El default 'dev-secret-change-in-production' SOLO es válido para desarrollo local.
 // Si en producción no se define, la app fallará al arrancar (ver bloque abajo).
-const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-production';
 if (!JWT_SECRET) {
   if (process.env.NODE_ENV === 'production') {
     console.error('ERROR: JWT_SECRET no definido en producción. Define la variable de entorno.');
     process.exit(1);
   }
   console.warn('WARN: JWT_SECRET usando default inseguro (solo desarrollo). Define JWT_SECRET en producción.');
-  // Fallback inseguro solo para desarrollo local
-  process.env.JWT_SECRET = 'dev-secret-change-in-production';
 }
 
 const BCRYPT_ROUNDS = Number(process.env.BCRYPT_ROUNDS || 10);
@@ -118,6 +117,58 @@ app.get('/api/me', requireAuth, (req, res) => {
     return res.status(404).json({ error: 'Usuario no encontrado' });
   }
   res.json(user);
+});
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+// Actualizar color de la serpiente del usuario
+app.patch('/api/me/color', requireAuth, (req, res) => {
+  const { color } = req.body ?? {};
+  if (typeof color !== 'string' || !HEX_COLOR.test(color)) {
+    return res.status(400).json({ error: 'Color inválido (formato #RRGGBB)' });
+  }
+  const result = db.prepare('UPDATE users SET snake_color = ? WHERE id = ?').run(color, req.user.id);
+  if (!result.changes) {
+    return res.status(404).json({ error: 'Usuario no encontrado' });
+  }
+  res.json({ snake_color: color });
+});
+
+const VALID_CATEGORIES = new Set(CATEGORIES.map(c => c.id));
+
+// Guardar puntaje de una partida
+app.post('/api/scores', requireAuth, (req, res) => {
+  try {
+    const { score, category = 'general' } = req.body ?? {};
+    if (!Number.isInteger(score) || score < 0) {
+      return res.status(400).json({ error: 'Puntaje inválido' });
+    }
+    if (!VALID_CATEGORIES.has(category)) {
+      return res.status(400).json({ error: 'Categoría inválida' });
+    }
+    const result = db.prepare('INSERT INTO scores (user_id, score, category) VALUES (?, ?, ?)').run(req.user.id, score, category);
+    res.status(201).json({ id: result.lastInsertRowid, score, category });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Error interno' });
+  }
+});
+
+// Top 10 global, filtrable por categoría
+app.get('/api/leaderboard', (req, res) => {
+  const { category = 'all' } = req.query;
+  if (category !== 'all' && !VALID_CATEGORIES.has(category)) {
+    return res.status(400).json({ error: 'Categoría inválida' });
+  }
+  const rows = db.prepare(`
+    SELECT u.username, s.score, s.category, u.snake_color, s.created_at AS date
+    FROM scores s
+    JOIN users u ON u.id = s.user_id
+    ${category === 'all' ? '' : 'WHERE s.category = ?'}
+    ORDER BY s.score DESC, s.created_at ASC, s.id ASC
+    LIMIT 10
+  `).all(...(category === 'all' ? [] : [category]));
+  res.json(rows);
 });
 
 // Logout
