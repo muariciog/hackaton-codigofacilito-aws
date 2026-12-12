@@ -265,7 +265,7 @@ function resetGame() {
   canvasWrapper.classList.remove('game-over');
   startOverlay.classList.add('hidden');
   lastTime = performance.now(); accumulator = 0; speedMs = INITIAL_SPEED_MS;
-  // Keep right sidebar hidden during reset (still playing)
+  hideRightSidebar(); // Also hide sidebar on restart
   resizeCanvas(); updateUI(); canvasWrapper.focus();
 }
 
