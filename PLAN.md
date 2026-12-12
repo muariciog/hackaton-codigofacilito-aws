@@ -126,7 +126,7 @@ Accesos:
 
 ## 5. Hitos Detallados (Pasos Atómicos y Verificables)
 
-> **Estado real verificado**: solo el Hito 0 tiene código en el repo. Los Hitos 1–4 estaban marcados como completados por error (no existen `server.js`, `db.js` ni `public/auth.js`) y se reabren.
+> **Estado real verificado (2026-12)**: los Hitos 0–4 **ya tienen código** en `main` (Express + SQLite + JWT): `server.js`, `db.js`, `public/auth.js`, `public/leaderboard.js`, `test/api.test.js` y los E2E. `npm test` → **26/26 PASS**. Lo pendiente no es reescribir: es **portar** la capa de datos a DynamoDB y la auth a Cognito. Cada paso indica si se crea o se adapta lo existente.
 
 ### Hito 0: Core del Juego + Selector de Temática (✅ COMPLETADO)
 - [x] **Paso 0.1**: Implementar `getGridSize(score)` en `snake-core.js` (16×16 a 64×64 cada 10 pts).
@@ -139,45 +139,45 @@ Accesos:
 
 ---
 
-### Hito 1: Backend Node.js + Express + Cognito + DynamoDB
-- [ ] **Paso 1.1**: Actualizar `package.json` con `express`, `serverless-http`, `cookie-parser`, `aws-jwt-verify`, `@aws-sdk/client-dynamodb` y `@aws-sdk/lib-dynamodb` (sin `bcryptjs` ni `jsonwebtoken`).
+### Hito 1: Backend Node.js + Express + Cognito + DynamoDB (portar lo existente)
+- [ ] **Paso 1.1**: Actualizar `package.json` con `serverless-http`, `aws-jwt-verify`, `@aws-sdk/client-dynamodb` y `@aws-sdk/lib-dynamodb`; quitar `better-sqlite3`, `bcryptjs` y `jsonwebtoken` (los tests viejos de esos flujos se reescriben en 1.11).
 - [ ] **Paso 1.2**: Crear `src/store.js` con la interfaz `getUserBySub`, `putUser`, `updateColor`, `addScore`, `topScores`.
 - [ ] **Paso 1.3**: Implementar `src/store/memory.js` (tests + `npm run dev`) y `src/store/dynamo.js` (Lambda, tablas por `USERS_TABLE` / `SCORES_TABLE`); selección con `STORE=memory|dynamo` (default `memory` en local).
-- [ ] **Paso 1.4**: Crear `src/app.js` con las rutas Express y `server.js` (`app.listen` local) + `lambda.js` (`serverless-http`).
-- [ ] **Paso 1.5**: Crear endpoint `/api/health` que responda `{ status: "ok" }` (única ruta pública).
+- [ ] **Paso 1.4**: Adaptar `server.js` (ya tiene todas las rutas y validaciones) para usar el store en lugar de `db.js`; agregar `lambda.js` con `serverless-http` y dejar `server.js` solo como arranque local (`app.listen`).
+- [ ] **Paso 1.5**: Mantener `/api/health` (`{ status: "ok" }`) como única ruta pública.
 - [ ] **Paso 1.6**: Crear `GET /auth/login` que genere `state` + PKCE, guarde ambos en cookies temporales y redirija a Cognito con `identity_provider=Google`.
 - [ ] **Paso 1.7**: Crear `GET /auth/callback` que valide `state`, canjee el `code` en `/oauth2/token`, setee la cookie de sesión `HttpOnly` y redirija a `/`.
 - [ ] **Paso 1.8**: Crear `POST /auth/logout` que limpie la cookie de sesión.
 - [ ] **Paso 1.9**: Crear middleware `requireAuth` que valide el JWT con `aws-jwt-verify` (`iss`, `aud`/`client_id`, `token_use`, `exp`).
 - [ ] **Paso 1.10**: Crear `GET /api/me` que cree el perfil en `snake-users` la primera vez (clave `sub`) y devuelva `{ username, email, snakeColor }`.
-- [ ] **Paso 1.11**: Verificación: `test/api.test.js` con store en memoria y un verificador inyectado (sin llamar a Cognito) + `npm run verify:hito1`.
+- [ ] **Paso 1.11**: Verificación: adaptar `test/api.test.js` (270 líneas ya escritas) al store en memoria y a un verificador de JWT inyectado (sin llamar a Cognito) + `npm run verify:hito1`.
 
 ---
 
-### Hito 2: Autenticación Obligatoria en Frontend (Google)
-- [ ] **Paso 2.1**: Agregar una pantalla previa al Canvas con un único botón "Continuar con Google" (link a `/auth/login`); sin formularios de usuario/contraseña.
-- [ ] **Paso 2.2**: Crear `public/auth.js` con `getMe()` y `logout()` (llamadas a `/api/me` y `/auth/logout`); el login es un redirect, no lleva credenciales.
+### Hito 2: Autenticación Obligatoria en Frontend (Google, adaptar lo existente)
+- [ ] **Paso 2.1**: Reemplazar el modal de usuario/contraseña de `public/index.html` por una pantalla previa con un único botón "Continuar con Google" (link a `/auth/login`).
+- [ ] **Paso 2.2**: Adaptar `public/auth.js` (ya existe con login/registro) a `getMe()` y `logout()`; el login es un redirect, no lleva credenciales.
 - [ ] **Paso 2.3**: Bloquear el inicio del juego si `GET /api/me` retorna 401, mostrando solo el botón de Google.
 - [ ] **Paso 2.4**: Mostrar nombre, color y botón "Cerrar Sesión" en la barra superior.
 - [ ] **Paso 2.5**: Verificación: Playwright (`npm run verify:hito2`) interceptando `/api/me` para probar el bloqueo sin sesión y el arranque con sesión simulada.
 
 ---
 
-### Hito 3: Persistencia de Score y Leaderboard Global
-- [ ] **Paso 3.1**: Crear endpoint `POST /api/scores` (protegido con auth) para guardar `{ score, category }` en `snake-scores`.
-- [ ] **Paso 3.2**: Crear endpoint `GET /api/leaderboard?category=all` que devuelva el Top 10 `{ username, score, category, snakeColor, date }` (5 queries + merge si `all`).
-- [ ] **Paso 3.3**: Integrar en `public/game.js`: al morir la serpiente, enviar automáticamente el score al backend.
-- [ ] **Paso 3.4**: Crear overlay/tabla de Leaderboard en `public/index.html` que muestre los 10 mejores puntajes.
-- [ ] **Paso 3.5**: Agregar filtro por categoría en la tabla de Leaderboard.
+### Hito 3: Persistencia de Score y Leaderboard Global (adaptar lo existente)
+- [ ] **Paso 3.1**: Adaptar el `POST /api/scores` existente (protegido con auth) para escribir `{ score, category }` en `snake-scores`.
+- [ ] **Paso 3.2**: Adaptar el `GET /api/leaderboard?category=all` existente para leer de DynamoDB y devolver el Top 10 `{ username, score, category, snakeColor, date }` (5 queries + merge si `all`).
+- [ ] **Paso 3.3**: Ajustar en `public/game.js` el envío del score al morir la serpiente (ya implementado) al nuevo contrato.
+- [ ] **Paso 3.4**: Mantener el overlay de Leaderboard de `public/leaderboard.js`; solo cambia el origen de datos.
+- [ ] **Paso 3.5**: Mantener el filtro por categoría de la tabla (ya implementado).
 - [ ] **Paso 3.6**: Verificación: Test E2E (`npm run verify:hito3`) jugando una partida, provocando la muerte y verificando que aparezca en el leaderboard.
 
 ---
 
-### Hito 4: Color de Serpiente Persistente por Usuario
-- [ ] **Paso 4.1**: Crear endpoint `PATCH /api/me/color` (auth) que reciba `{ color }` y valide formato Hex `#RRGGBB`.
-- [ ] **Paso 4.2**: Agregar un color picker (selector de color) en el perfil de usuario antes de iniciar la partida.
-- [ ] **Paso 4.3**: Actualizar `public/game.js` para usar `user.snakeColor` en la serpiente.
-- [ ] **Paso 4.4**: Mostrar un círculo/badge con el color elegido junto al nombre de usuario en el Leaderboard.
+### Hito 4: Color de Serpiente Persistente por Usuario (adaptar lo existente)
+- [ ] **Paso 4.1**: Adaptar el `PATCH /api/me/color` existente (auth + validación `#RRGGBB`) para escribir en `snake-users`.
+- [ ] **Paso 4.2**: Mantener el color picker del perfil (ya implementado).
+- [ ] **Paso 4.3**: Mantener el uso de `user.snakeColor` en `public/game.js`.
+- [ ] **Paso 4.4**: Mantener el badge de color en el Leaderboard.
 - [ ] **Paso 4.5**: Verificación: Test de API y render comprobando que el cambio de color se guarda y refleja correctamente.
 
 ---
@@ -289,4 +289,6 @@ Accesos:
 
 ## 9. Próxima Acción Inmediata
 
-> **Hito 1 (Backend + Cognito)**: implementar `src/app.js` (rutas `/auth/*` y `/api/*`), `src/store/` (memoria + DynamoDB) y `test/api.test.js`. Después Hito 5 (`infra/` con CDK: User Pool + Lambda + DynamoDB) para desplegar a `us-east-2`.
+> **Hito 1 (portar el backend)**: sobre el `server.js` actual, crear `src/store/` (memoria + DynamoDB), cambiar `requireAuth` a `aws-jwt-verify` y reemplazar `/api/register|login` por `/auth/login|callback`. Después Hito 5 (`infra/` con CDK: User Pool + Lambda + DynamoDB) para desplegar a `us-east-2`.
+
+> **Repo**: `main` quedó sincronizado con `origin/main` (Hitos 0–4) + un commit que saca `node_modules`, la base local y los artefactos de test del índice, y agrega `.gitignore` + este plan. Falta `git push`.
