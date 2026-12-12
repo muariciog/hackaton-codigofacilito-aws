@@ -1,23 +1,27 @@
-import { createGame, stepGame, setDirection, answerQuestion, checkAnswer, getPointsForDifficulty, getRandomQuestion, getDifficultyForScore } from './snake-core.js';
+import { createGame, stepGame, setDirection, answerQuestion, checkAnswer, getPointsForDifficulty, getRandomQuestion, getDifficultyForScore, getGridSize } from './snake-core.js';
 import { CATEGORIES } from './questions.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 const scoreEl = document.getElementById('score');
 const gridSizeEl = document.getElementById('gridSize');
-const welcomeEl = document.getElementById('welcomeMsg');
+const currentCategoryEl = document.getElementById('currentCategory');
+const canvasWrapper = document.getElementById('canvasWrapper');
+const startOverlay = document.getElementById('startOverlay');
+const startBtn = document.getElementById('startBtn');
+const categorySelectEl = document.getElementById('categorySelect');
 const questionPanelEl = document.getElementById('questionPanel');
 const questionMetaEl = document.getElementById('questionMeta');
+const questionPointsEl = document.getElementById('questionPoints');
 const questionCountdownEl = document.getElementById('questionCountdown');
 const questionTextEl = document.getElementById('questionText');
 const questionOptionsEl = document.getElementById('questionOptions');
-const categorySelectEl = document.getElementById('categorySelect');
-const startScreenEl = document.getElementById('startScreen');
-const startBtn = document.getElementById('startBtn');
+const rightSidebar = document.getElementById('rightSidebar');
 
-// Config
-const CELL_PX = 20;
+// Config - Fixed canvas size, variable internal grid
+const CANVAS_SIZE = 640;
 const INITIAL_SPEED_MS = 120;
+const MIN_SPEED_MS = 55;
 
 // State
 let gameState = null;
@@ -28,239 +32,282 @@ let running = false;
 let started = false;
 let renderedQuestion = null;
 let selectedCategory = 'general';
+let userSnakeColor = '#22c55e';
+let maxGridSizeReached = 16;
 
 // Countdown / Delay state
 let isAnswering = false;
 let countdownTimer = null;
 let countdownSeconds = 0;
 
-function resizeCanvas() {
-  const grid = gameState?.gridSize ?? 16;
-  canvas.width = grid * CELL_PX;
-  canvas.height = grid * CELL_PX;
+// Animations
+let foodPulsePhase = 0;
+let eatFlashAlpha = 0;
+let eatFlashColor = 'rgba(163, 230, 53, 0.6)';
+
+// Snake color helpers
+function hexToRgb(hex) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return { r, g, b };
 }
 
-function draw() {
-  const grid = gameState?.gridSize ?? 16;
-  const cell = CELL_PX;
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h, s, l = (max + min) / 2;
+  if (max === min) { h = s = 0; }
+  else {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      case b: h = (r - g) / d + 4; break;
+    }
+    h *= 60;
+  }
+  return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+const baseColor = hexToRgb(userSnakeColor);
+const baseHsl = rgbToHsl(baseColor.r, baseColor.g, baseColor.b);
 
-  // Grid lines
-  ctx.strokeStyle = '#1a1a1a';
-  ctx.lineWidth = 1;
+function getCellSize(gridSize) {
+  return CANVAS_SIZE / gridSize;
+}
+
+function resizeCanvas() {
+  canvas.width = CANVAS_SIZE;
+  canvas.height = CANVAS_SIZE;
+  canvas.style.width = CANVAS_SIZE + 'px';
+  canvas.style.height = CANVAS_SIZE + 'px';
+}
+
+function drawGrid(grid, cell) {
+  ctx.strokeStyle = 'rgba(6, 182, 212, 0.04)';
+  ctx.lineWidth = Math.max(0.5, cell * 0.05);
   for (let i = 0; i <= grid; i++) {
-    ctx.beginPath();
-    ctx.moveTo(i * cell, 0);
-    ctx.lineTo(i * cell, canvas.height);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, i * cell);
-    ctx.lineTo(canvas.width, i * cell);
-    ctx.stroke();
+    const pos = i * cell;
+    ctx.beginPath(); ctx.moveTo(pos, 0); ctx.lineTo(pos, canvas.height); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, pos); ctx.lineTo(canvas.width, pos); ctx.stroke();
   }
+}
 
-  if (!gameState) return;
+function drawFood(grid, cell) {
+  if (!gameState?.food) return;
+  foodPulsePhase += 0.08;
+  const pulse = Math.sin(foodPulsePhase) * 0.15 + 0.85;
+  const radius = cell * 0.35 * pulse;
+  const cx = (gameState.food.x + 0.5) * cell;
+  const cy = (gameState.food.y + 0.5) * cell;
+  const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 2.5);
+  gradient.addColorStop(0, 'rgba(229, 57, 53, 0.3)');
+  gradient.addColorStop(1, 'rgba(229, 57, 53, 0)');
+  ctx.fillStyle = gradient;
+  ctx.beginPath(); ctx.arc(cx, cy, radius * 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e53935';
+  ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+  ctx.beginPath(); ctx.arc(cx - radius * 0.3, cy - radius * 0.3, radius * 0.25, 0, Math.PI * 2); ctx.fill();
+}
 
-  // Food (only draw if exists)
-  if (gameState.food) {
-    ctx.fillStyle = '#e53935';
-    ctx.beginPath();
-    ctx.arc(
-      (gameState.food.x + 0.5) * cell,
-      (gameState.food.y + 0.5) * cell,
-      cell * 0.38,
-      0,
-      Math.PI * 2
-    );
-    ctx.fill();
-  }
-
-  // Snake
+function drawSnake(grid, cell) {
+  if (!gameState?.snake) return;
+  const { h, s, l } = baseHsl;
   gameState.snake.forEach((seg, i) => {
-    const hue = 120 - i * 2;
-    ctx.fillStyle = `hsl(${hue}, 70%, ${i === 0 ? 45 : 35}%)`;
-    ctx.fillRect(seg.x * cell + 1, seg.y * cell + 1, cell - 2, cell - 2);
+    const progress = i / Math.max(1, gameState.snake.length - 1);
+    const segmentHue = (h + progress * 30) % 360;
+    const lightness = l - progress * 15;
+    const alpha = 1 - progress * 0.3;
+    ctx.fillStyle = `hsla(${segmentHue}, ${s}%, ${lightness}%, ${alpha})`;
+    const x = seg.x * cell + Math.max(0.5, cell * 0.05);
+    const y = seg.y * cell + Math.max(0.5, cell * 0.05);
+    const w = cell - Math.max(1, cell * 0.1);
+    const h_ = cell - Math.max(1, cell * 0.1);
+    const radius = Math.max(1.5, cell * 0.2);
+    ctx.beginPath(); ctx.roundRect(x, y, w, h_, radius); ctx.fill();
+    if (i === 0) {
+      const eyeSize = Math.max(1.5, cell * 0.1);
+      const eyeOffset = cell * 0.22;
+      const dir = gameState.direction;
+      ctx.fillStyle = '#050a12';
+      let eye1x = x + w/2, eye1y = y + h_/2;
+      let eye2x = x + w/2, eye2y = y + h_/2;
+      if (dir.x === 1) { eye1x += eyeOffset; eye1y -= eyeOffset; eye2x += eyeOffset; eye2y += eyeOffset; }
+      else if (dir.x === -1) { eye1x -= eyeOffset; eye1y -= eyeOffset; eye2x -= eyeOffset; eye2y += eyeOffset; }
+      else if (dir.y === -1) { eye1x -= eyeOffset; eye1y -= eyeOffset; eye2x += eyeOffset; eye2y -= eyeOffset; }
+      else { eye1x -= eyeOffset; eye1y += eyeOffset; eye2x += eyeOffset; eye2y += eyeOffset; }
+      ctx.beginPath(); ctx.arc(eye1x, eye1y, eyeSize, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(eye2x, eye2y, eyeSize, 0, Math.PI * 2); ctx.fill();
+    }
   });
+}
 
-  if (gameState.gameOver) {
-    drawGameOver();
+function drawEatFlash() {
+  if (eatFlashAlpha > 0) {
+    ctx.fillStyle = eatFlashColor.replace(/[\d.]+\)$/, eatFlashAlpha + ')');
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    eatFlashAlpha *= 0.92;
+    if (eatFlashAlpha < 0.02) eatFlashAlpha = 0;
   }
 }
 
 function drawGameOver() {
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#fff';
+  const w = canvas.width; const h = canvas.height;
+  const fs = 1.375; // matches --fs-scale
+  ctx.fillStyle = 'rgba(10, 15, 26, 0.92)'; ctx.fillRect(0, 0, w, h);
   ctx.textAlign = 'center';
-  ctx.font = 'bold 28px system-ui';
-  ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 30);
-  ctx.font = '20px system-ui';
-  ctx.fillText(`Score final: ${gameState.score}`, canvas.width / 2, canvas.height / 2 + 10);
-  ctx.font = '16px system-ui';
-  ctx.fillText('Presiona ESPACIO para reiniciar', canvas.width / 2, canvas.height / 2 + 50);
+  ctx.font = `700 ${1.5 * fs}rem "Space Grotesk", system-ui, sans-serif`;
+  ctx.shadowColor = 'rgba(248, 113, 113, 0.6)'; ctx.shadowBlur = 20;
+  ctx.fillStyle = '#f87171'; ctx.fillText('GAME OVER', w / 2, h / 2 - 30);
+  ctx.shadowBlur = 0;
+  ctx.font = `500 ${1 * fs}rem "IBM Plex Mono", monospace`;
+  ctx.fillStyle = 'rgba(241, 245, 249, 0.9)'; ctx.fillText(`Puntuación final: ${gameState.score}`, w / 2, h / 2 + 10);
+  ctx.font = `400 ${0.85 * fs}rem "Space Grotesk", system-ui, sans-serif`;
+  ctx.fillStyle = 'rgba(6, 182, 212, 0.8)'; ctx.fillText(`Arena máxima: ${maxGridSizeReached}×${maxGridSizeReached}`, w / 2, h / 2 + 40);
+  ctx.font = `400 ${0.75 * fs}rem "Space Grotesk", system-ui, sans-serif`;
+  ctx.fillStyle = 'rgba(100, 116, 139, 0.8)'; ctx.fillText('Presiona ESPACIO para reiniciar', w / 2, h / 2 + 75);
 }
 
 function clearCountdown() {
-  if (countdownTimer) {
-    clearInterval(countdownTimer);
-    countdownTimer = null;
-  }
-  isAnswering = false;
-  countdownSeconds = 0;
-  if (questionCountdownEl) questionCountdownEl.hidden = true;
+  if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+  isAnswering = false; countdownSeconds = 0;
+  questionCountdownEl.hidden = true; questionCountdownEl.classList.remove('visible');
 }
 
 function submitAnswer(chosenOption, clickedBtn) {
   if (!gameState?.pendingQuestion || isAnswering) return;
   isAnswering = true;
-
   const currentQuestion = gameState.pendingQuestion;
   const isCorrect = checkAnswer(currentQuestion.question, chosenOption);
-
-  // Disable all buttons and highlight correct/wrong
   const buttons = Array.from(questionOptionsEl.querySelectorAll('.option-btn'));
   buttons.forEach(btn => {
     btn.disabled = true;
-    if (checkAnswer(currentQuestion.question, btn.dataset.option)) {
-      btn.classList.add('correct');
-    } else if (btn === clickedBtn) {
-      btn.classList.add('wrong');
-    }
+    if (checkAnswer(currentQuestion.question, btn.dataset.option)) btn.classList.add('correct');
+    else if (btn === clickedBtn) btn.classList.add('wrong');
   });
-
-  showFeedback(isCorrect);
-
-  // Start 3-second countdown
+  eatFlashAlpha = 0.4;
+  eatFlashColor = isCorrect ? 'rgba(163, 230, 53, 0.5)' : 'rgba(248, 113, 113, 0.5)';
   countdownSeconds = 3;
   questionCountdownEl.textContent = `Reanudando en ${countdownSeconds}s`;
-  questionCountdownEl.hidden = false;
-
+  questionCountdownEl.hidden = false; questionCountdownEl.classList.add('visible');
   countdownTimer = setInterval(() => {
     countdownSeconds -= 1;
-    if (countdownSeconds > 0) {
-      questionCountdownEl.textContent = `Reanudando en ${countdownSeconds}s`;
-    } else {
-      clearCountdown();
-      gameState = answerQuestion(gameState, isCorrect);
-      lastTime = performance.now();
-      accumulator = 0;
-      updateUI();
-    }
+    if (countdownSeconds > 0) questionCountdownEl.textContent = `Reanudando en ${countdownSeconds}s`;
+    else { clearCountdown(); gameState = answerQuestion(gameState, isCorrect); lastTime = performance.now(); accumulator = 0; updateUI(); }
   }, 1000);
 }
 
 function renderQuestionPanel() {
   const pending = gameState?.pendingQuestion ?? null;
-
   if (!pending) {
-    clearCountdown();
-    renderedQuestion = null;
-    questionPanelEl.hidden = true;
-    questionPanelEl.className = 'question-panel';
-    questionOptionsEl.replaceChildren();
+    clearCountdown(); renderedQuestion = null;
+    questionPanelEl.hidden = true; questionPanelEl.classList.remove('visible');
+    questionPanelEl.className = 'sidebar-panel question-panel'; questionOptionsEl.replaceChildren();
     return;
   }
-
   if (pending === renderedQuestion) return;
   renderedQuestion = pending;
-
   const { question, difficulty } = pending;
   const points = getPointsForDifficulty(difficulty);
-  const label = difficulty === 'hard' ? 'Difícil' : difficulty === 'medium' ? 'Media' : 'Fácil';
-
-  questionPanelEl.className = `question-panel ${difficulty}`;
-  questionMetaEl.textContent = `${label} (+${points} / -${points} pts)`;
+  const label = difficulty === 'hard' ? 'DIFÍCIL' : difficulty === 'medium' ? 'MEDIA' : 'FÁCIL';
+  questionPanelEl.className = `sidebar-panel question-panel ${difficulty}`;
+  questionMetaEl.textContent = label;
+  questionPointsEl.textContent = `+${points} / -${points} pts`;
   questionTextEl.textContent = question.q;
-
   const buttons = question.options.map((opt, idx) => {
     const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'option-btn';
-    btn.dataset.option = opt;
+    btn.type = 'button'; btn.className = 'option-btn'; btn.dataset.option = opt;
     btn.textContent = `${idx + 1}. ${opt}`;
     btn.addEventListener('click', () => submitAnswer(opt, btn));
     return btn;
   });
-
   questionOptionsEl.replaceChildren(...buttons);
-  questionPanelEl.hidden = false;
+  requestAnimationFrame(() => { questionPanelEl.hidden = false; requestAnimationFrame(() => questionPanelEl.classList.add('visible')); });
 }
 
 function updateUI() {
   if (!gameState) return;
   scoreEl.textContent = gameState.score;
-  gridSizeEl.textContent = `${gameState.gridSize}×${gameState.gridSize}`;
+  gridSizeEl.textContent = `${maxGridSizeReached}×${maxGridSizeReached}`;
+  currentCategoryEl.textContent = CATEGORIES.find(c => c.id === gameState.category)?.name ?? gameState.category;
   renderQuestionPanel();
+}
+
+// Sidebar visibility control
+function hideRightSidebar() {
+  if (rightSidebar) rightSidebar.classList.add('hidden');
+}
+
+function showRightSidebar() {
+  if (rightSidebar) rightSidebar.classList.remove('hidden');
 }
 
 function startGame() {
   clearCountdown();
   gameState = createGame(0, selectedCategory);
-  running = true;
-  started = true;
-  if (welcomeEl) welcomeEl.hidden = true;
-  if (startScreenEl) startScreenEl.hidden = true;
-  lastTime = performance.now();
-  accumulator = 0;
-  resizeCanvas();
-  updateUI();
+  maxGridSizeReached = 16;
+  running = true; started = true;
+  startOverlay.classList.add('hidden');
+  canvasWrapper.classList.remove('game-over');
+  lastTime = performance.now(); accumulator = 0; speedMs = INITIAL_SPEED_MS;
+  hideRightSidebar(); // Hide guide + category selector during gameplay
+  resizeCanvas(); updateUI(); canvasWrapper.focus();
 }
 
 function resetGame() {
   clearCountdown();
   gameState = createGame(0, selectedCategory);
-  running = true;
-  lastTime = performance.now();
-  accumulator = 0;
-  resizeCanvas();
-  updateUI();
+  maxGridSizeReached = 16;
+  running = true; started = true;
+  canvasWrapper.classList.remove('game-over');
+  startOverlay.classList.add('hidden');
+  lastTime = performance.now(); accumulator = 0; speedMs = INITIAL_SPEED_MS;
+  // Keep right sidebar hidden during reset (still playing)
+  resizeCanvas(); updateUI(); canvasWrapper.focus();
 }
 
 function gameLoop(timestamp) {
-  if (!running) {
-    draw();
-    requestAnimationFrame(gameLoop);
-    return;
-  }
+  if (!running) { draw(); requestAnimationFrame(gameLoop); return; }
   if (!gameState) return;
-
   const delta = timestamp - lastTime;
   lastTime = timestamp;
   accumulator += delta;
-
   while (accumulator >= speedMs) {
     if (!gameState.pendingQuestion) {
       gameState = stepGame(gameState);
+      if (gameState.gridSize > maxGridSizeReached) maxGridSizeReached = gameState.gridSize;
+      if (gameState.gridSize < maxGridSizeReached) gameState = { ...gameState, gridSize: maxGridSizeReached };
+      if (gameState.pendingQuestion) { eatFlashAlpha = 0.35; eatFlashColor = 'rgba(6, 182, 212, 0.5)'; }
     }
     accumulator -= speedMs;
-    if (gameState.gameOver) {
-      running = false;
-      break;
-    }
+    if (gameState.gameOver) { running = false; canvasWrapper.classList.add('game-over'); showRightSidebar(); break; } // Show sidebar on game over
   }
+  draw(); updateUI(); requestAnimationFrame(gameLoop);
+}
 
-  const expectedWidth = gameState.gridSize * CELL_PX;
-  if (canvas.width !== expectedWidth) resizeCanvas();
-
-  draw();
-  updateUI();
-  requestAnimationFrame(gameLoop);
+function draw() {
+  const grid = gameState?.gridSize ?? 16;
+  const renderGrid = Math.max(grid, maxGridSizeReached);
+  const cell = getCellSize(renderGrid);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawGrid(renderGrid, cell);
+  if (!gameState) return;
+  drawFood(renderGrid, cell);
+  drawSnake(renderGrid, cell);
+  drawEatFlash();
+  if (gameState.gameOver) drawGameOver();
 }
 
 window.addEventListener('keydown', e => {
-  // Space: start / restart
   if (e.key === ' ') {
     e.preventDefault();
-    if (!started) {
-      startGame();
-    } else if (gameState.gameOver) {
-      resetGame();
-    }
+    if (!started) startGame();
+    else if (gameState?.gameOver) resetGame();
     return;
   }
-
-  // Answer shortcut 1-4 when question pending
   if (gameState?.pendingQuestion && !isAnswering) {
     const idx = Number(e.key) - 1;
     if (idx >= 0 && idx < 4 && e.key >= '1' && e.key <= '4') {
@@ -272,59 +319,34 @@ window.addEventListener('keydown', e => {
     }
     return;
   }
-
-  // Arrow movement (only when playing, no question pending)
   if (!started || !running || gameState?.pendingQuestion) return;
-
-  // Queue the next direction so rapid opposite-key presses don't cause instant death
-  const dirMap = {
-    ArrowUp: { x: 0, y: -1 },
-    ArrowDown: { x: 0, y: 1 },
-    ArrowLeft: { x: -1, y: 0 },
-    ArrowRight: { x: 1, y: 0 },
-  };
+  const dirMap = { ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 }, ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 } };
   if (dirMap[e.key]) {
     e.preventDefault();
     const candidate = dirMap[e.key];
     const currentDir = gameState.direction;
     const opposite = candidate.x + currentDir.x === 0 && candidate.y + currentDir.y === 0;
-    if (!opposite) {
-      gameState = setDirection(gameState, candidate);
-    }
+    if (!opposite) gameState = setDirection(gameState, candidate);
   }
 });
 
-// Visual feedback
-function showFeedback(correct) {
-  const oldFill = ctx.fillStyle;
-  ctx.fillStyle = correct ? 'rgba(76, 175, 80, 0.3)' : 'rgba(244, 67, 54, 0.3)';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  setTimeout(() => { ctx.fillStyle = oldFill; }, 150);
-}
+canvasWrapper.addEventListener('click', () => canvasWrapper.focus());
 
-// Init: populate category selector
 function populateCategorySelect() {
   if (!categorySelectEl) return;
   categorySelectEl.innerHTML = '';
   CATEGORIES.forEach(cat => {
     const opt = document.createElement('option');
-    opt.value = cat.id;
-    opt.textContent = `${cat.icon} ${cat.name}`;
+    opt.value = cat.id; opt.textContent = `${cat.icon} ${cat.name}`;
     categorySelectEl.appendChild(opt);
   });
   categorySelectEl.value = selectedCategory;
-  categorySelectEl.addEventListener('change', (e) => {
-    selectedCategory = e.target.value;
-  });
+  categorySelectEl.addEventListener('change', (e) => { selectedCategory = e.target.value; });
 }
 
 populateCategorySelect();
 
-if (startBtn) {
-  startBtn.addEventListener('click', () => {
-    if (!started) startGame();
-  });
-}
+if (startBtn) startBtn.addEventListener('click', () => { if (!started) startGame(); });
 
 resizeCanvas();
 requestAnimationFrame(gameLoop);
