@@ -2,10 +2,22 @@
  * Core Snake game logic: state management, step simulation, and arena progression.
  * Pure functions — no DOM or I/O.
  */
+import {
+  getDifficultyForScore,
+  getPointsForDifficulty,
+  getRandomQuestion,
+  checkAnswer,
+} from './public/questions.js';
 
 /**
  * Returns the grid size (number of cells per side) for a given score.
- * Starts at 16x16, increases every 10 points up to score 50 (max 64x64).
+ * Starts at 16x16, increases every 10 points up to score 50 (max 64x64):
+ * Score 0-9: 16x16
+ * Score 10-19: 24x24
+ * Score 20-29: 32x32
+ * Score 30-39: 40x40
+ * Score 40-49: 48x48
+ * Score >=50: 64x64
  */
 export function getGridSize(score) {
   if (score >= 50) return 64;
@@ -18,16 +30,20 @@ export function getGridSize(score) {
 
 /**
  * Creates a fresh game state on the current grid size.
+ * Accepts optional category for question filtering.
  */
-export function createGame(score = 0) {
+export function createGame(score = 0, category = 'general') {
   const gridSize = getGridSize(score);
   return {
     gridSize,
     snake: [{ x: Math.floor(gridSize / 2), y: Math.floor(gridSize / 2) }],
     direction: { x: 1, y: 0 },
+    lastSteppedDir: { x: 1, y: 0 },
     food: spawnFood(gridSize, [{ x: Math.floor(gridSize / 2), y: Math.floor(gridSize / 2) }]),
     score,
     gameOver: false,
+    pendingQuestion: null, // { question, difficulty, resolve }
+    category,
   };
 }
 
@@ -47,11 +63,13 @@ function spawnFood(gridSize, snake) {
 
 /**
  * Advances the game by one tick.
- * `pointsPerFood` (default 10) controls how many points eating food awards.
  * Returns a new state object (immutability).
+ * If snake eats food, sets pendingQuestion and pauses movement until answered.
+ * Snake grows by 1 immediately when eating.
  */
-export function stepGame(state, pointsPerFood = 10) {
+export function stepGame(state) {
   if (state.gameOver) return { ...state };
+  if (state.pendingQuestion) return { ...state }; // paused waiting for answer
 
   const head = state.snake[0];
   const newHead = {
@@ -59,7 +77,7 @@ export function stepGame(state, pointsPerFood = 10) {
     y: head.y + state.direction.y,
   };
 
-  // Wall collision (before growth)
+  // Wall collision
   if (
     newHead.x < 0 ||
     newHead.x >= state.gridSize ||
@@ -69,7 +87,7 @@ export function stepGame(state, pointsPerFood = 10) {
     return { ...state, gameOver: true };
   }
 
-  // Self collision (before growth)
+  // Self collision
   if (state.snake.some(seg => seg.x === newHead.x && seg.y === newHead.y)) {
     return { ...state, gameOver: true };
   }
@@ -78,12 +96,28 @@ export function stepGame(state, pointsPerFood = 10) {
   let newFood = state.food;
   let newScore = state.score;
   let newGridSize = state.gridSize;
+  let pendingQuestion = null;
 
   // Eat food?
   if (newHead.x === state.food.x && newHead.y === state.food.y) {
-    newScore += pointsPerFood;
+    // Grow by 1 (don't pop tail) — snake already has new head added
+    const difficulty = getDifficultyForScore(state.score);
+    const question = getRandomQuestion(state.category, difficulty);
+    pendingQuestion = { question, difficulty };
+    newScore += 1; // +1 punto por comer
     newGridSize = getGridSize(newScore);
-    newFood = spawnFood(newGridSize, newSnake);
+    // DON'T spawn new food yet - wait for answer
+
+    return {
+      ...state,
+      gridSize: newGridSize,
+      snake: newSnake,        // GROWN snake (tail NOT popped)
+      food: null,             // hide food until question answered
+      score: newScore,
+      gameOver: false,
+      pendingQuestion,
+      lastSteppedDir: state.direction,
+    };
   } else {
     // No growth: remove tail
     newSnake.pop();
@@ -96,15 +130,60 @@ export function stepGame(state, pointsPerFood = 10) {
     food: newFood,
     score: newScore,
     gameOver: false,
+    pendingQuestion: null,
+    lastSteppedDir: state.direction,
   };
 }
 
 /**
- * Changes snake direction if not opposite to current.
+ * Changes snake direction if not opposite to current AND not opposite to last stepped direction.
+ * Also prevents 180-degree turns into the snake's neck.
  */
 export function setDirection(state, newDir) {
-  const opposite =
+  const oppositeToCurrent =
     state.direction.x + newDir.x === 0 && state.direction.y + newDir.y === 0;
-  if (opposite) return state;
+  const oppositeToLastStepped =
+    state.lastSteppedDir.x + newDir.x === 0 && state.lastSteppedDir.y + newDir.y === 0;
+  
+  // Prevent direct 180-degree reversal
+  if (oppositeToCurrent || oppositeToLastStepped) return state;
+
+  // Prevent moving into neck (if snake has body)
+  if (state.snake.length > 1) {
+    const head = state.snake[0];
+    const neck = state.snake[1];
+    if (head.x + newDir.x === neck.x && head.y + newDir.y === neck.y) return state;
+  }
+
   return { ...state, direction: newDir };
 }
+
+/**
+ * Resolve a pending question: award points (or not) and spawn new food.
+ * Preserves the grown snake.
+ */
+export function answerQuestion(state, isCorrect) {
+  if (!state.pendingQuestion) return state;
+
+  const { difficulty } = state.pendingQuestion;
+  const points = getPointsForDifficulty(difficulty);
+  const newScore = Math.max(0, state.score + (isCorrect ? points : -points));
+  // Keep arena from shrinking below current size so the snake cannot end up outside walls
+  const newGridSize = Math.max(state.gridSize, getGridSize(newScore));
+
+  // Spawn new food at new grid size (now that question is answered)
+  const newFood = spawnFood(newGridSize, state.snake);
+
+  return {
+    ...state,
+    gridSize: newGridSize,
+    food: newFood,           // NEW FOOD APPEARS HERE after answer
+    score: newScore,
+    pendingQuestion: null,
+    gameOver: state.gameOver,
+    // snake preserved as-is (already grown in stepGame)
+  };
+}
+
+// Re-export helpers for client
+export { getDifficultyForScore, getPointsForDifficulty, getRandomQuestion, checkAnswer };

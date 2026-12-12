@@ -30,17 +30,20 @@ export function getGridSize(score) {
 
 /**
  * Creates a fresh game state on the current grid size.
+ * Accepts optional category for question filtering.
  */
-export function createGame(score = 0) {
+export function createGame(score = 0, category = 'general') {
   const gridSize = getGridSize(score);
   return {
     gridSize,
     snake: [{ x: Math.floor(gridSize / 2), y: Math.floor(gridSize / 2) }],
     direction: { x: 1, y: 0 },
+    lastSteppedDir: { x: 1, y: 0 },
     food: spawnFood(gridSize, [{ x: Math.floor(gridSize / 2), y: Math.floor(gridSize / 2) }]),
     score,
     gameOver: false,
     pendingQuestion: null, // { question, difficulty, resolve }
+    category,
   };
 }
 
@@ -99,17 +102,21 @@ export function stepGame(state) {
   if (newHead.x === state.food.x && newHead.y === state.food.y) {
     // Grow by 1 (don't pop tail) — snake already has new head added
     const difficulty = getDifficultyForScore(state.score);
-    const question = getRandomQuestion(difficulty);
+    const question = getRandomQuestion(state.category, difficulty);
     pendingQuestion = { question, difficulty };
+    newScore += 1; // +1 punto por comer
+    newGridSize = getGridSize(newScore);
+    // DON'T spawn new food yet - wait for answer
 
     return {
       ...state,
       gridSize: newGridSize,
       snake: newSnake,        // GROWN snake (tail NOT popped)
-      food: newFood,
+      food: null,             // hide food until question answered
       score: newScore,
       gameOver: false,
       pendingQuestion,
+      lastSteppedDir: state.direction,
     };
   } else {
     // No growth: remove tail
@@ -124,16 +131,30 @@ export function stepGame(state) {
     score: newScore,
     gameOver: false,
     pendingQuestion: null,
+    lastSteppedDir: state.direction, // record the direction we just moved
   };
 }
 
 /**
- * Changes snake direction if not opposite to current.
+ * Changes snake direction if not opposite to current AND not opposite to last stepped direction.
+ * Also prevents 180-degree turns into the snake's neck.
  */
 export function setDirection(state, newDir) {
-  const opposite =
+  const oppositeToCurrent =
     state.direction.x + newDir.x === 0 && state.direction.y + newDir.y === 0;
-  if (opposite) return state;
+  const oppositeToLastStepped =
+    state.lastSteppedDir.x + newDir.x === 0 && state.lastSteppedDir.y + newDir.y === 0;
+  
+  // Prevent direct 180-degree reversal
+  if (oppositeToCurrent || oppositeToLastStepped) return state;
+
+  // Prevent moving into neck (if snake has body)
+  if (state.snake.length > 1) {
+    const head = state.snake[0];
+    const neck = state.snake[1];
+    if (head.x + newDir.x === neck.x && head.y + newDir.y === neck.y) return state;
+  }
+
   return { ...state, direction: newDir };
 }
 
@@ -150,13 +171,13 @@ export function answerQuestion(state, isCorrect) {
   // Keep arena from shrinking below current size so the snake cannot end up outside walls
   const newGridSize = Math.max(state.gridSize, getGridSize(newScore));
 
-  // Spawn new food at new grid size
+  // Spawn new food at new grid size (now that question is answered)
   const newFood = spawnFood(newGridSize, state.snake);
 
   return {
     ...state,
     gridSize: newGridSize,
-    food: newFood,
+    food: newFood,           // NEW FOOD APPEARS HERE after answer
     score: newScore,
     pendingQuestion: null,
     gameOver: state.gameOver,

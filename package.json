@@ -1,0 +1,16 @@
+{
+  "name": "aws-snake-hackathon",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Snake educativo con preguntas por categorías para AWS Hackathon",
+  "scripts": {
+    "dev": "npx serve public -l 3000",
+    "test": "node --test test/**/*.test.js",
+    "test:core": "node --test test/snake-core.test.js test/public-questions.test.js",
+    "lint": "echo 'No linter configured yet'",
+    "verify:hito0": "npm run test:core"
+  },
+  "devDependencies": {
+    "serve": "^14.2.0"
+  }
+}

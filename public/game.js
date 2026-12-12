@@ -1,4 +1,5 @@
-import { createGame, stepGame, setDirection, answerQuestion, checkAnswer, getPointsForDifficulty } from './snake-core.js';
+import { createGame, stepGame, setDirection, answerQuestion, checkAnswer, getPointsForDifficulty, getRandomQuestion, getDifficultyForScore } from './snake-core.js';
+import { CATEGORIES } from './questions.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -10,6 +11,9 @@ const questionMetaEl = document.getElementById('questionMeta');
 const questionCountdownEl = document.getElementById('questionCountdown');
 const questionTextEl = document.getElementById('questionText');
 const questionOptionsEl = document.getElementById('questionOptions');
+const categorySelectEl = document.getElementById('categorySelect');
+const startScreenEl = document.getElementById('startScreen');
+const startBtn = document.getElementById('startBtn');
 
 // Config
 const CELL_PX = 20;
@@ -23,6 +27,7 @@ let speedMs = INITIAL_SPEED_MS;
 let running = false;
 let started = false;
 let renderedQuestion = null;
+let selectedCategory = 'general';
 
 // Countdown / Delay state
 let isAnswering = false;
@@ -57,17 +62,19 @@ function draw() {
 
   if (!gameState) return;
 
-  // Food
-  ctx.fillStyle = '#e53935';
-  ctx.beginPath();
-  ctx.arc(
-    (gameState.food.x + 0.5) * cell,
-    (gameState.food.y + 0.5) * cell,
-    cell * 0.38,
-    0,
-    Math.PI * 2
-  );
-  ctx.fill();
+  // Food (only draw if exists)
+  if (gameState.food) {
+    ctx.fillStyle = '#e53935';
+    ctx.beginPath();
+    ctx.arc(
+      (gameState.food.x + 0.5) * cell,
+      (gameState.food.y + 0.5) * cell,
+      cell * 0.38,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
 
   // Snake
   gameState.snake.forEach((seg, i) => {
@@ -189,10 +196,11 @@ function updateUI() {
 
 function startGame() {
   clearCountdown();
-  gameState = createGame();
+  gameState = createGame(0, selectedCategory);
   running = true;
   started = true;
   if (welcomeEl) welcomeEl.hidden = true;
+  if (startScreenEl) startScreenEl.hidden = true;
   lastTime = performance.now();
   accumulator = 0;
   resizeCanvas();
@@ -201,7 +209,7 @@ function startGame() {
 
 function resetGame() {
   clearCountdown();
-  gameState = createGame();
+  gameState = createGame(0, selectedCategory);
   running = true;
   lastTime = performance.now();
   accumulator = 0;
@@ -294,6 +302,29 @@ function showFeedback(correct) {
   setTimeout(() => { ctx.fillStyle = oldFill; }, 150);
 }
 
-// Init
+// Init: populate category selector
+function populateCategorySelect() {
+  if (!categorySelectEl) return;
+  categorySelectEl.innerHTML = '';
+  CATEGORIES.forEach(cat => {
+    const opt = document.createElement('option');
+    opt.value = cat.id;
+    opt.textContent = `${cat.icon} ${cat.name}`;
+    categorySelectEl.appendChild(opt);
+  });
+  categorySelectEl.value = selectedCategory;
+  categorySelectEl.addEventListener('change', (e) => {
+    selectedCategory = e.target.value;
+  });
+}
+
+populateCategorySelect();
+
+if (startBtn) {
+  startBtn.addEventListener('click', () => {
+    if (!started) startGame();
+  });
+}
+
 resizeCanvas();
 requestAnimationFrame(gameLoop);
