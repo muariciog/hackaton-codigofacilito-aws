@@ -12,7 +12,21 @@ const __dirname = dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-in-production';
+
+// JWT_SECRET: en producción (AWS/Hito 6) DEBE venir por variable de entorno.
+// El default 'dev-secret-change-in-production' SOLO es válido para desarrollo local.
+// Si en producción no se define, la app fallará al arrancar (ver bloque abajo).
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  if (process.env.NODE_ENV === 'production') {
+    console.error('ERROR: JWT_SECRET no definido en producción. Define la variable de entorno.');
+    process.exit(1);
+  }
+  console.warn('WARN: JWT_SECRET usando default inseguro (solo desarrollo). Define JWT_SECRET en producción.');
+  // Fallback inseguro solo para desarrollo local
+  process.env.JWT_SECRET = 'dev-secret-change-in-production';
+}
+
 const BCRYPT_ROUNDS = Number(process.env.BCRYPT_ROUNDS || 10);
 
 app.use(express.json());
