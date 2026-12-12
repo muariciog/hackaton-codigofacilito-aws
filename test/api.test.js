@@ -129,6 +129,131 @@ describe('API Tests', () => {
     assert.equal(res.status, 401);
   });
 
+  it('POST /api/scores requiere auth', async () => {
+    const res = await request('/api/scores', {
+      method: 'POST',
+      body: JSON.stringify({ score: 5, category: 'aws' }),
+    });
+    assert.equal(res.status, 401);
+  });
+
+  it('POST /api/scores guarda puntaje y aparece en el leaderboard', async () => {
+    const reg = await request('/api/register', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'scoreuser', password: 'secreto123' }),
+    });
+    cookies = reg.headers.get('set-cookie')?.split(';')[0] || '';
+    const post = await request('/api/scores', {
+      method: 'POST',
+      body: JSON.stringify({ score: 7, category: 'science' }),
+    });
+    assert.equal(post.status, 201);
+
+    cookies = '';
+    const res = await request('/api/leaderboard');
+    assert.equal(res.status, 200);
+    const rows = await res.json();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].username, 'scoreuser');
+    assert.equal(rows[0].score, 7);
+    assert.equal(rows[0].category, 'science');
+    assert(rows[0].snake_color);
+    assert(rows[0].date);
+  });
+
+  it('POST /api/scores valida score y categoría', async () => {
+    const reg = await request('/api/register', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'invalidscore', password: 'secreto123' }),
+    });
+    cookies = reg.headers.get('set-cookie')?.split(';')[0] || '';
+    const badScore = await request('/api/scores', {
+      method: 'POST',
+      body: JSON.stringify({ score: -1, category: 'aws' }),
+    });
+    assert.equal(badScore.status, 400);
+    const badCategory = await request('/api/scores', {
+      method: 'POST',
+      body: JSON.stringify({ score: 3, category: 'nope' }),
+    });
+    assert.equal(badCategory.status, 400);
+  });
+
+  it('GET /api/leaderboard ordena, filtra y limita a 10', async () => {
+    const reg = await request('/api/register', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'manyuser', password: 'secreto123' }),
+    });
+    cookies = reg.headers.get('set-cookie')?.split(';')[0] || '';
+    for (let i = 1; i <= 12; i++) {
+      await request('/api/scores', {
+        method: 'POST',
+        body: JSON.stringify({ score: i, category: i % 2 ? 'aws' : 'general' }),
+      });
+    }
+
+    const top = await (await request('/api/leaderboard?category=all')).json();
+    assert.equal(top.length, 10);
+    assert.equal(top[0].score, 12);
+    assert.equal(top[9].score, 3);
+
+    const aws = await (await request('/api/leaderboard?category=aws')).json();
+    assert.equal(aws.length, 6);
+    assert(aws.every(r => r.category === 'aws'));
+
+    const bad = await request('/api/leaderboard?category=nope');
+    assert.equal(bad.status, 400);
+  });
+
+  it('PATCH /api/me/color requiere auth', async () => {
+    const res = await request('/api/me/color', {
+      method: 'PATCH',
+      body: JSON.stringify({ color: '#112233' }),
+    });
+    assert.equal(res.status, 401);
+  });
+
+  it('PATCH /api/me/color guarda un color válido y lo refleja en /api/me y el leaderboard', async () => {
+    const reg = await request('/api/register', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'coloruser', password: '[REDACTED_SECRET]' }),
+    });
+    cookies = reg.headers.get('set-cookie')?.split(';')[0] || '';
+
+    const patch = await request('/api/me/color', {
+      method: 'PATCH',
+      body: JSON.stringify({ color: '#ff00aa' }),
+    });
+    assert.equal(patch.status, 200);
+    assert.equal((await patch.json()).snake_color, '#ff00aa');
+
+    const me = await (await request('/api/me')).json();
+    assert.equal(me.snake_color, '#ff00aa');
+
+    await request('/api/scores', {
+      method: 'POST',
+      body: JSON.stringify({ score: 2, category: 'general' }),
+    });
+    const rows = await (await request('/api/leaderboard')).json();
+    assert.equal(rows[0].snake_color, '#ff00aa');
+  });
+
+  it('PATCH /api/me/color rechaza formatos inválidos', async () => {
+    const reg = await request('/api/register', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'badcolor', password: '[REDACTED_SECRET]' }),
+    });
+    cookies = reg.headers.get('set-cookie')?.split(';')[0] || '';
+
+    for (const color of ['red', '#12345', '#gggggg', '', undefined]) {
+      const res = await request('/api/me/color', {
+        method: 'PATCH',
+        body: JSON.stringify({ color }),
+      });
+      assert.equal(res.status, 400, `color inválido aceptado: ${String(color)}`);
+    }
+  });
+
   it('POST /api/logout limpia cookie', async () => {
     const reg = await request('/api/register', {
       method: 'POST',
