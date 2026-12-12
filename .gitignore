@@ -28,6 +28,7 @@ npm-debug.log*
 
 # Documentación interna
 PLAN.md
+AGENTS.md
 
 # SO / editor
 .DS_Store
