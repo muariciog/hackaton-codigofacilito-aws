@@ -59,7 +59,8 @@ export function cognitoConfig(env = process.env) {
 export async function createCognitoVerifier({ userPoolId, clientId }) {
   if (!userPoolId || !clientId) return null;
   const { CognitoJwtVerifier } = await import('aws-jwt-verify');
-  return CognitoJwtVerifier.create({ userPoolId, tokenUse: 'id', clientId });
+  const verifier = CognitoJwtVerifier.create({ userPoolId, tokenUse: 'id', clientId });
+  return verifier.verify.bind(verifier);
 }
 
 export async function exchangeCode({ config, code, codeVerifier, redirectUri }) {

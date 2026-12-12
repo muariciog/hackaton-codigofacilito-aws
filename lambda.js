@@ -3,14 +3,21 @@ import { createApp } from './src/app.js';
 import { createStore } from './src/store.js';
 import { cognitoConfig, createCognitoVerifier, exchangeCode } from './src/auth.js';
 
-const authConfig = cognitoConfig();
-const verifyToken = await createCognitoVerifier(authConfig);
+let app = null;
 
-const app = createApp({
-  store: createStore(),
-  verifyToken: verifyToken ?? (() => { throw new Error('Cognito no configurado'); }),
-  authConfig,
-  exchangeCode,
-});
+async function getApp() {
+  if (app) return app;
+  const authConfig = cognitoConfig();
+  const verifyToken = await createCognitoVerifier(authConfig);
+  app = createApp({
+    store: createStore(),
+    verifyToken: verifyToken ?? (() => { throw new Error('Cognito no configurado'); }),
+    authConfig,
+    exchangeCode,
+  });
+  return app;
+}
 
-export const handler = serverless(app);
+export const handler = async (event, context) => {
+  return serverless(await getApp())(event, context);
+};
