@@ -1,0 +1,32 @@
+# Dependencias
+node_modules/
+
+# Artefactos de build/deploy
+cdk.out/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+
+# Secretos y config local
+.env
+.env.*
+!.env.example
+cdk.context.json
+*.pem
+*.key
+
+# Datos locales
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+npm-debug.log*
+
+# SO / editor
+.DS_Store
+.idea/
+.vscode/
