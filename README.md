@@ -4,6 +4,17 @@ Juego clásico **Snake** convertido en una **plataforma de micro-aprendizaje gam
 
 **Demo en línea:** https://ikdsv7s2biufptsjfdpr6sncfu0onrco.lambda-url.us-east-2.on.aws/
 
+## 📸 Capturas
+
+| | |
+|---|---|
+| ![Inicio](docs/screenshots/start.png) | ![Pregunta con temporizador](docs/screenshots/question.png) |
+| ![Ayuda](docs/screenshots/help.png) | ![Ranking](docs/screenshots/leaderboard.png) |
+
+| Móvil | Login |
+|---|---|
+| ![Móvil](docs/screenshots/mobile.png) | ![Login](docs/screenshots/login.png) |
+
 ---
 
 ## ✨ Características
