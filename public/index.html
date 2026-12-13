@@ -35,6 +35,22 @@
       --fs-scale: 1.375; /* +6pt from 16px base */
     }
 
+    /* ===== TEMAS DESBLOQUEABLES ===== */
+    :root[data-theme='cherry']   { --bg-deep: #170810; --bg-surface: #26101a; --bg-elevated: #3d1d2c; --acid-cyan: #f472b6; --acid-lime: #fb7185; }
+    :root[data-theme='emerald']  { --bg-deep: #07130d; --bg-surface: #0d231a; --bg-elevated: #17402f; --acid-cyan: #34d399; --acid-lime: #a3e635; }
+    :root[data-theme='platinum'] { --bg-deep: #0b0e13; --bg-surface: #151b26; --bg-elevated: #273246; --acid-cyan: #cbd5e1; --acid-lime: #e2e8f0; }
+    :root[data-theme='gold']     { --bg-deep: #170f04; --bg-surface: #241a08; --bg-elevated: #3d2f10; --acid-cyan: #f59e0b; --acid-lime: #fde047; }
+    .theme-picker { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+    .theme-dot { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; position: relative; transition: transform var(--transition-fast), border-color var(--transition-fast); }
+    .theme-dot:hover:not(:disabled) { transform: scale(1.15); }
+    .theme-dot.selected { border-color: var(--text-primary); box-shadow: 0 0 10px rgba(255, 255, 255, 0.35); }
+    .theme-dot.locked { opacity: 0.4; cursor: not-allowed; }
+    .theme-dot.locked::after { content: '🔒'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 11px; }
+    .theme-hint { font-family: 'IBM Plex Mono', monospace; font-size: calc(0.58rem * var(--fs-scale)); color: var(--text-muted); margin: 4px 0 0; }
+    .unlock-toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%) translateY(-24px); z-index: 400; background: linear-gradient(135deg, var(--bg-elevated), var(--bg-surface)); border: 1px solid var(--acid-cyan); border-radius: var(--radius-md); color: var(--text-primary); font-family: 'IBM Plex Mono', monospace; font-size: calc(0.78rem * var(--fs-scale)); font-weight: 600; padding: 10px 22px; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55); opacity: 0; pointer-events: none; transition: opacity 0.3s ease, transform 0.3s ease; }
+    .unlock-toast.show { opacity: 1; transform: translateX(-50%) translateY(0);
+    }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation-duration: 0.01ms !important;
@@ -566,6 +582,8 @@
           <button type="button" id="generateTopicBtn" class="btn-ai">✨ Generar con IA</button>
           <p id="aiTopicStatus" class="ai-topic-status" role="status"></p>
         </div>
+        <div class="theme-picker" id="themePicker" role="group" aria-label="Temas desbloqueables"></div>
+        <p class="theme-hint">🎨 Temas: desbloquea con puntaje en partida</p>
       </div>
     </div>
   </aside>
@@ -582,6 +600,8 @@
     </div>
   </footer>
   </div><!-- /#stage -->
+
+  <div id="unlockToast" class="unlock-toast" role="status" aria-live="polite"></div>
 
   <!-- AUTH SCREEN (EMAIL OTP VÍA COGNITO) -->
   <div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authTitle">

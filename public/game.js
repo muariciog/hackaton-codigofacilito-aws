@@ -1,6 +1,7 @@
 import { createGame, stepGame, setDirection, answerQuestion, checkAnswer, getPointsForDifficulty, getRandomQuestion, getDifficultyForScore, getGridSize } from './snake-core.js';
 import { CATEGORIES, QUESTIONS } from './questions.js';
-import { initAuth, isAuthenticated, showAuthOverlay } from './auth.js';
+import { THEME_DEFS, THEME_BY_ID } from './themes.js';
+import { initAuth, isAuthenticated, showAuthOverlay, getCurrentUser, setUnlockedThemes } from './auth.js';
 import { initLeaderboard, refreshLeaderboard } from './leaderboard.js';
 
 const canvas = document.getElementById('gameCanvas');
@@ -28,6 +29,7 @@ const helpClose = document.getElementById('helpClose');
 const customTopicInput = document.getElementById('customTopicInput');
 const generateTopicBtn = document.getElementById('generateTopicBtn');
 const aiTopicStatus = document.getElementById('aiTopicStatus');
+const unlockToastEl = document.getElementById('unlockToast');
 
 // Config - Fixed canvas size, variable internal grid
 const CANVAS_SIZE = 640;
@@ -66,6 +68,44 @@ let eatFlashColor = 'rgba(163, 230, 53, 0.6)';
 const GRID_ANIM_MS = 800;
 let displayedGrid = 16;
 let gridAnim = null;
+
+// Anti-repetición entre partidas: el set `asked` se persiste por categoría en
+// localStorage. Solo al agotar todo el banco de la categoría se reinicia.
+const askedKey = cat => `snake_asked_${cat}`;
+function loadAsked(cat) {
+  try {
+    const saved = new Set(JSON.parse(localStorage.getItem(askedKey(cat)) || '[]'));
+    const total = Object.values(QUESTIONS[cat] ?? {}).flat().length;
+    return total > 0 && saved.size >= total ? new Set() : saved;
+  } catch { return new Set(); }
+}
+function saveAsked() {
+  try {
+    localStorage.setItem(askedKey(gameState.category), JSON.stringify([...gameState.asked]));
+  } catch { /* localStorage lleno o no disponible */ }
+}
+
+// Desbloqueo de temas: toast in-game al cruzar el umbral; la persistencia en el
+// perfil la hace POST /api/scores al terminar la partida.
+const toastedThemes = new Set();
+let unlockToastTimer = null;
+function checkThemeUnlocks() {
+  const owned = new Set(getCurrentUser()?.unlockedThemes ?? []);
+  for (const t of THEME_DEFS) {
+    if (!t.unlockScore || owned.has(t.id) || toastedThemes.has(t.id)) continue;
+    if (gameState.score >= t.unlockScore) {
+      toastedThemes.add(t.id);
+      showUnlockToast(`🎨 ¡Tema desbloqueado: ${t.icon} ${t.name}!`);
+    }
+  }
+}
+function showUnlockToast(text) {
+  if (!unlockToastEl) return;
+  unlockToastEl.textContent = text;
+  unlockToastEl.classList.add('show');
+  clearTimeout(unlockToastTimer);
+  unlockToastTimer = setTimeout(() => unlockToastEl.classList.remove('show'), 3200);
+}
 
 function easeOutCubic(t) {
   return 1 - Math.pow(1 - t, 3);
@@ -127,6 +167,19 @@ function relativeLuminance(hex) {
 let baseHsl = hexToHsl('#22c55e');
 let lightArena = false;
 
+// Acento del tema activo (grid del canvas y texto de Game Over).
+let accentHex = THEME_BY_ID.default.accent;
+document.addEventListener('theme-change', e => {
+  accentHex = THEME_BY_ID[e.detail?.id]?.accent ?? THEME_BY_ID.default.accent;
+});
+
+function hexToRgba(hex, alpha) {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 function setSnakeColor(hex) {
   if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
   baseHsl = hexToHsl(hex);
@@ -181,7 +234,7 @@ window.addEventListener('orientationchange', fitStage);
 if (mobileMq.addEventListener) mobileMq.addEventListener('change', fitStage);
 
 function drawGrid(grid, cell) {
-  ctx.strokeStyle = lightArena ? 'rgba(15, 23, 42, 0.12)' : 'rgba(6, 182, 212, 0.04)';
+  ctx.strokeStyle = lightArena ? 'rgba(15, 23, 42, 0.12)' : hexToRgba(accentHex, 0.05);
   ctx.lineWidth = Math.max(0.5, cell * 0.05);
   for (let i = 0; i <= grid; i++) {
     const pos = i * cell;
@@ -306,7 +359,7 @@ function drawGameOver() {
   ctx.font = `500 ${1 * fs}rem "IBM Plex Mono", monospace`;
   ctx.fillStyle = 'rgba(241, 245, 249, 0.9)'; ctx.fillText(`Puntuación final: ${gameState.score}`, w / 2, h / 2 + 10);
   ctx.font = `400 ${0.85 * fs}rem "Space Grotesk", system-ui, sans-serif`;
-  ctx.fillStyle = 'rgba(6, 182, 212, 0.8)'; ctx.fillText(`Arena máxima: ${maxGridSizeReached}×${maxGridSizeReached}`, w / 2, h / 2 + 40);
+  ctx.fillStyle = hexToRgba(accentHex, 0.8); ctx.fillText(`Arena máxima: ${maxGridSizeReached}×${maxGridSizeReached}`, w / 2, h / 2 + 40);
   ctx.font = `400 ${0.75 * fs}rem "Space Grotesk", system-ui, sans-serif`;
   ctx.fillStyle = 'rgba(100, 116, 139, 0.8)';
   const restartHint = (navigator.maxTouchPoints > 0) ? 'Toca la pantalla para reiniciar' : 'Presiona ESPACIO para reiniciar';
@@ -378,6 +431,7 @@ function renderQuestionPanel() {
   }
   if (pending === renderedQuestion) return;
   renderedQuestion = pending;
+  saveAsked();
   const { question, difficulty } = pending;
   const points = getPointsForDifficulty(difficulty);
   const label = difficulty === 'hard' ? 'DIFÍCIL' : difficulty === 'medium' ? 'MEDIA' : 'FÁCIL';
@@ -415,6 +469,7 @@ function updateUI() {
       .map(k => `${POWERUP_STYLE[k].icon} ${secs(eff[k])}s`);
     powerupStatusEl.textContent = parts.length ? parts.join(' ') : '—';
   }
+  checkThemeUnlocks();
   renderQuestionPanel();
 }
 
@@ -431,11 +486,13 @@ async function submitScore() {
   if (scoreSubmitted || !gameState) return;
   scoreSubmitted = true;
   try {
-    await fetch('/api/scores', {
+    const res = await fetch('/api/scores', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ score: gameState.score, category: gameState.category }),
     });
+    const data = await res.json().catch(() => ({}));
+    if (data.unlockedThemes) setUnlockedThemes(data.unlockedThemes);
   } catch { /* sin conexión: la partida no se guarda */ }
   refreshLeaderboard();
 }
@@ -444,6 +501,8 @@ function startGame() {
   if (!isAuthenticated()) { showAuthOverlay(); return; }
   clearCountdown();
   gameState = createGame(0, selectedCategory);
+  gameState.asked = loadAsked(selectedCategory);
+  toastedThemes.clear();
   maxGridSizeReached = 16;
   displayedGrid = 16; gridAnim = null;
   canvasWrapper.classList.remove('arena-expand');
@@ -460,6 +519,8 @@ function resetGame() {
   if (!isAuthenticated()) { showAuthOverlay(); return; }
   clearCountdown();
   gameState = createGame(0, selectedCategory);
+  gameState.asked = loadAsked(selectedCategory);
+  toastedThemes.clear();
   maxGridSizeReached = 16;
   displayedGrid = 16; gridAnim = null;
   canvasWrapper.classList.remove('arena-expand');
@@ -488,7 +549,7 @@ function gameLoop(timestamp) {
     if (!gameState.pendingQuestion) {
       gameState = stepGame(gameState);
       if (gameState.gridSize < maxGridSizeReached) gameState = { ...gameState, gridSize: maxGridSizeReached };
-      if (gameState.pendingQuestion) { eatFlashAlpha = 0.35; eatFlashColor = 'rgba(6, 182, 212, 0.5)'; }
+      if (gameState.pendingQuestion) { eatFlashAlpha = 0.35; eatFlashColor = hexToRgba(accentHex, 0.5); }
     }
     accumulator -= tickMs;
     if (gameState.gameOver) { running = false; canvasWrapper.classList.add('game-over'); showRightSidebar(); submitScore(); break; } // Show sidebar on game over
@@ -612,6 +673,7 @@ generateTopicBtn?.addEventListener('click', async () => {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Error al generar preguntas');
     QUESTIONS.custom = data.questions;
+    localStorage.removeItem(askedKey('custom'));
     const cat = CATEGORIES.find(c => c.id === 'custom');
     if (cat) cat.name = `IA: ${topic}`;
     else CATEGORIES.push({ id: 'custom', name: `IA: ${topic}`, icon: '✨' });

@@ -1,3 +1,5 @@
+import { THEME_DEFS } from './themes.js';
+
 const authOverlay = document.getElementById('authOverlay');
 const authError = document.getElementById('authError');
 const loginBtn = document.getElementById('loginBtn');
@@ -6,6 +8,7 @@ const userName = document.getElementById('userName');
 const snakeColorInput = document.getElementById('snakeColor');
 const userNameInput = document.getElementById('userNameInput');
 const logoutBtn = document.getElementById('logoutBtn');
+const themePickerEl = document.getElementById('themePicker');
 
 let currentUser = null;
 
@@ -88,10 +91,67 @@ function endUsernameEdit(commit) {
   });
 }
 
+// ===== Temas desbloqueables =====
+
+// Aplica el tema visual a :root[data-theme] y avisa al canvas del acento.
+function applyTheme(id) {
+  document.documentElement.dataset.theme = id;
+  document.dispatchEvent(new CustomEvent('theme-change', { detail: { id } }));
+}
+
+// Actualiza los temas desbloqueados del usuario (viene de POST /api/scores)
+// y redibuja el picker.
+export function setUnlockedThemes(list) {
+  currentUser = { ...currentUser, unlockedThemes: list ?? [] };
+  renderThemePicker();
+}
+
+function renderThemePicker() {
+  if (!themePickerEl) return;
+  const owned = new Set(currentUser?.unlockedThemes ?? []);
+  const dots = THEME_DEFS.map(t => {
+    const unlocked = t.id === 'default' || owned.has(t.id);
+    const selected = (currentUser?.theme ?? 'default') === t.id;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `theme-dot${unlocked ? '' : ' locked'}${selected ? ' selected' : ''}`;
+    btn.style.background = `linear-gradient(135deg, ${t.swatch}, ${t.accent})`;
+    btn.disabled = !unlocked;
+    btn.title = unlocked ? `${t.icon} Tema ${t.name}` : `🔒 ${t.name} — se desbloquea con ${t.unlockScore} pts`;
+    btn.setAttribute('aria-label', btn.title);
+    btn.addEventListener('click', () => saveTheme(t.id));
+    return btn;
+  });
+  themePickerEl.replaceChildren(...dots);
+}
+
+async function saveTheme(id) {
+  const prev = currentUser?.theme ?? 'default';
+  currentUser = { ...currentUser, theme: id };
+  applyTheme(id);
+  renderThemePicker();
+  try {
+    const res = await fetch('/api/me/theme', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme: id }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'No se pudo guardar el tema');
+  } catch (err) {
+    console.error(err);
+    currentUser = { ...currentUser, theme: prev };
+    applyTheme(prev);
+    renderThemePicker();
+  }
+}
+
 function applyUser(user) {
   currentUser = user;
   userName.textContent = user.username;
   if (user.snakeColor) snakeColorInput.value = user.snakeColor;
+  applyTheme(user.theme || 'default');
+  renderThemePicker();
   userBar.hidden = false;
   hideAuthOverlay();
 }

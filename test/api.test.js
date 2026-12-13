@@ -98,6 +98,8 @@ describe('API Hito 1', () => {
       username: 'User uid1',
       email: 'uid1@example.com',
       snakeColor: '#22c55e',
+      theme: 'default',
+      unlockedThemes: [],
     });
     assert.equal((await store.getUserBySub('uid1')).username, 'User uid1');
   });
@@ -202,7 +204,9 @@ describe('API Hito 1', () => {
       body: JSON.stringify({ score: 7, category: 'science' }),
     });
     assert.equal(post.status, 201);
-    assert.deepEqual(await post.json(), { score: 7, category: 'science' });
+    assert.deepEqual(await post.json(), {
+      score: 7, category: 'science', unlockedThemes: [], newlyUnlocked: [],
+    });
 
     const rows = await (await request('/api/leaderboard')).json();
     assert.equal(rows.length, 1);
@@ -502,5 +506,80 @@ describe('API — Origin check (CSRF parcial)', () => {
       body: JSON.stringify({ score: 6, category: 'general' }),
     });
     assert.equal(noOrigin.status, 201);
+  });
+});
+
+describe('Temas desbloqueables', () => {
+  beforeEach(() => startApp());
+
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  it('PATCH /api/me/theme rechaza temas inválidos y bloqueados', async () => {
+    await request('/api/me', { cookies: session('themeuser') });
+    const invalid = await request('/api/me/theme', {
+      method: 'PATCH',
+      cookies: session('themeuser'),
+      body: JSON.stringify({ theme: 'neon' }),
+    });
+    assert.equal(invalid.status, 400);
+    const locked = await request('/api/me/theme', {
+      method: 'PATCH',
+      cookies: session('themeuser'),
+      body: JSON.stringify({ theme: 'gold' }),
+    });
+    assert.equal(locked.status, 403);
+    const free = await request('/api/me/theme', {
+      method: 'PATCH',
+      cookies: session('themeuser'),
+      body: JSON.stringify({ theme: 'default' }),
+    });
+    assert.equal(free.status, 200);
+  });
+
+  it('PATCH /api/me/theme sin sesión devuelve 401', async () => {
+    const res = await request('/api/me/theme', {
+      method: 'PATCH',
+      body: JSON.stringify({ theme: 'default' }),
+    });
+    assert.equal(res.status, 401);
+  });
+
+  it('POST /api/scores desbloquea temas por umbral de puntaje', async () => {
+    await request('/api/me', { cookies: session('unlocker') });
+    const post = await request('/api/scores', {
+      method: 'POST',
+      cookies: session('unlocker'),
+      body: JSON.stringify({ score: 30, category: 'general' }),
+    });
+    assert.equal(post.status, 201);
+    const data = await post.json();
+    assert.deepEqual(data.newlyUnlocked, ['cherry', 'emerald']);
+    assert.deepEqual(data.unlockedThemes.sort(), ['cherry', 'emerald']);
+
+    const me = await (await request('/api/me', { cookies: session('unlocker') })).json();
+    assert.deepEqual(me.unlockedThemes.sort(), ['cherry', 'emerald']);
+
+    // Ahora sí puede guardar un tema desbloqueado
+    const patch = await request('/api/me/theme', {
+      method: 'PATCH',
+      cookies: session('unlocker'),
+      body: JSON.stringify({ theme: 'emerald' }),
+    });
+    assert.equal(patch.status, 200);
+    assert.deepEqual(await patch.json(), { theme: 'emerald' });
+    assert.equal((await request('/api/me', { cookies: session('unlocker') })
+      .then(r => r.json())).theme, 'emerald');
+
+    // Un puntaje menor no repite desbloqueos ni los pierde
+    const again = await request('/api/scores', {
+      method: 'POST',
+      cookies: session('unlocker'),
+      body: JSON.stringify({ score: 5, category: 'general' }),
+    });
+    assert.deepEqual((await again.json()).newlyUnlocked, []);
+    assert.deepEqual((await store.getUserBySub('unlocker')).unlockedThemes.sort(), ['cherry', 'emerald']);
   });
 });
