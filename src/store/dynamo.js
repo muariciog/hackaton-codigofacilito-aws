@@ -39,6 +39,8 @@ export function createDynamoStore({
         email: Item.email,
         username: Item.username,
         snakeColor: Item.snakeColor,
+        theme: Item.theme ?? 'default',
+        unlockedThemes: Item.unlockedThemes ?? [],
         createdAt: Item.createdAt,
       };
     },
@@ -58,6 +60,39 @@ export function createDynamoStore({
           UpdateExpression: 'SET snakeColor = :c',
           ConditionExpression: 'attribute_exists(pk)',
           ExpressionAttributeValues: { ':c': snakeColor },
+        }));
+        return true;
+      } catch (e) {
+        if (e.name === 'ConditionalCheckFailedException') return false;
+        throw e;
+      }
+    },
+
+    async setUnlockedThemes(sub, themes) {
+      try {
+        await doc.send(new UpdateCommand({
+          TableName: usersTable,
+          Key: { pk: userPk(sub) },
+          UpdateExpression: 'SET unlockedThemes = :t',
+          ConditionExpression: 'attribute_exists(pk)',
+          ExpressionAttributeValues: { ':t': themes },
+        }));
+        return true;
+      } catch (e) {
+        if (e.name === 'ConditionalCheckFailedException') return false;
+        throw e;
+      }
+    },
+
+    async updateTheme(sub, theme) {
+      try {
+        await doc.send(new UpdateCommand({
+          TableName: usersTable,
+          Key: { pk: userPk(sub) },
+          UpdateExpression: 'SET #theme = :t',
+          ConditionExpression: 'attribute_exists(pk)',
+          ExpressionAttributeNames: { '#theme': 'theme' },
+          ExpressionAttributeValues: { ':t': theme },
         }));
         return true;
       } catch (e) {

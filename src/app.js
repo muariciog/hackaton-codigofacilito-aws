@@ -4,6 +4,7 @@ import { existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { QUESTIONS } from '../public/questions.js';
+import { THEME_IDS, THEME_UNLOCKS } from '../public/themes.js';
 import { createAuthRoutes, createRequireAuth } from './auth.js';
 
 // Local: src/../public. En la Lambda todo queda bundleado en index.mjs en la
@@ -63,6 +64,8 @@ export function createApp({ store, verifyToken, authConfig = {}, exchangeCode, g
       email: claims.email ?? '',
       username: claims.name || (claims.email ? claims.email.split('@')[0] : claims.sub),
       snakeColor: DEFAULT_COLOR,
+      theme: 'default',
+      unlockedThemes: [],
       createdAt: new Date().toISOString(),
     };
     await store.putUser(user);
@@ -71,7 +74,10 @@ export function createApp({ store, verifyToken, authConfig = {}, exchangeCode, g
 
   app.get('/api/me', requireAuth, wrap(async (req, res) => {
     const user = await ensureUser(req.user);
-    res.json({ username: user.username, email: user.email, snakeColor: user.snakeColor });
+    res.json({
+      username: user.username, email: user.email, snakeColor: user.snakeColor,
+      theme: user.theme ?? 'default', unlockedThemes: user.unlockedThemes ?? [],
+    });
   }));
 
   app.patch('/api/me/color', requireAuth, wrap(async (req, res) => {
@@ -97,6 +103,23 @@ export function createApp({ store, verifyToken, authConfig = {}, exchangeCode, g
     res.json({ username: name });
   }));
 
+  // Solo permite elegir temas ya desbloqueados ('default' siempre disponible).
+  app.patch('/api/me/theme', requireAuth, wrap(async (req, res) => {
+    const { theme } = req.body ?? {};
+    if (typeof theme !== 'string' || !THEME_IDS.includes(theme)) {
+      return res.status(400).json({ error: 'Tema inválido' });
+    }
+    const user = await store.getUserBySub(req.user.sub);
+    if (!user) return res.status(404).json({ error: 'Usuario no encontrado' });
+    if (theme !== 'default' && !(user.unlockedThemes ?? []).includes(theme)) {
+      return res.status(403).json({ error: `Tema bloqueado: se desbloquea con ${THEME_UNLOCKS[theme]} pts en una partida` });
+    }
+    if (!await store.updateTheme(req.user.sub, theme)) {
+      return res.status(404).json({ error: 'Usuario no encontrado' });
+    }
+    res.json({ theme });
+  }));
+
   app.post('/api/scores', requireAuth, wrap(async (req, res) => {
     const { score, category = 'general' } = req.body ?? {};
     if (!Number.isInteger(score) || score < 0) {
@@ -109,12 +132,23 @@ export function createApp({ store, verifyToken, authConfig = {}, exchangeCode, g
     if (!user) {
       return res.status(404).json({ error: 'Usuario no encontrado' });
     }
-    res.status(201).json(await store.addScore({
+    const saved = await store.addScore({
       score,
       category,
       username: user.username,
       snakeColor: user.snakeColor,
-    }));
+    });
+    // Desbloqueo de temas por puntaje: se mergea en el perfil y se devuelve
+    // para que el frontend muestre el toast de logro.
+    const owned = new Set(user.unlockedThemes ?? []);
+    const newlyUnlocked = Object.keys(THEME_UNLOCKS)
+      .filter(t => !owned.has(t) && score >= THEME_UNLOCKS[t]);
+    let unlockedThemes = [...owned];
+    if (newlyUnlocked.length) {
+      unlockedThemes = [...owned, ...newlyUnlocked];
+      await store.setUnlockedThemes(req.user.sub, unlockedThemes);
+    }
+    res.status(201).json({ ...saved, unlockedThemes, newlyUnlocked });
   }));
 
   // Rate limit en memoria para la generación con IA: ventana deslizante por sub.

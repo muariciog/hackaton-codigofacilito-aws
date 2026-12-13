@@ -27,6 +27,20 @@ export function createMemoryStore() {
       return true;
     },
 
+    async setUnlockedThemes(sub, themes) {
+      const user = users.get(sub);
+      if (!user) return false;
+      user.unlockedThemes = [...themes];
+      return true;
+    },
+
+    async updateTheme(sub, theme) {
+      const user = users.get(sub);
+      if (!user) return false;
+      user.theme = theme;
+      return true;
+    },
+
     async addScore({ score, category, username, snakeColor, createdAt = new Date().toISOString() }) {
       scores.push({ score, category, username, snakeColor, createdAt });
       return { score, category };

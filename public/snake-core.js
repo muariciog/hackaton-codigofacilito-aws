@@ -57,16 +57,21 @@ export function createGame(score = 0, category = 'general') {
 // 'speed' e 'invincible' son beneficiosos; 'inverse' (controles invertidos) y
 // 'doubletap' (doble toque para girar) son debuffs; 'trap' es la manzana
 // trampa: resta TRAP_SCORE_PENALTY puntos al instante.
+// Los negativos son más frecuentes que los buffs (pesos) y duran más tanto en
+// pantalla (DEBUFF_TTL_TICKS) como de efecto (DEBUFF_EFFECT_TICKS).
 export const POWERUP_DEFS = {
-  speed:      { kind: 'buff',   weight: 28 },
-  invincible: { kind: 'buff',   weight: 24 },
-  inverse:    { kind: 'debuff', weight: 16 },
-  doubletap:  { kind: 'debuff', weight: 16 },
-  trap:       { kind: 'hazard', weight: 16 },
+  speed:      { kind: 'buff',   weight: 12 },
+  invincible: { kind: 'buff',   weight: 8 },
+  inverse:    { kind: 'debuff', weight: 26 },
+  doubletap:  { kind: 'debuff', weight: 26 },
+  trap:       { kind: 'hazard', weight: 28 },
 };
 export const POWERUP_TYPES = Object.keys(POWERUP_DEFS);
-export const POWERUP_TTL_TICKS = 70;    // ~8 s a 120 ms/tick
-export const POWERUP_EFFECT_TICKS = 45; // ~5 s de efecto
+export const POWERUP_TTL_TICKS = 70;    // ~8 s en pantalla (buffs)
+export const DEBUFF_TTL_TICKS = 110;    // ~13 s: los negativos duran más en pantalla
+export const BUFF_EFFECT_TICKS = 45;    // ~5 s de efecto
+export const DEBUFF_EFFECT_TICKS = 80;  // ~9 s: los debuffs duran más que los buffs
+export const DEBUFF_TYPES = POWERUP_TYPES.filter(t => POWERUP_DEFS[t].kind === 'debuff');
 export const TRAP_SCORE_PENALTY = 5;
 export const POWERUP_SPAWN_CHANCE = 0.012; // probabilidad de spawn por tick
 
@@ -106,7 +111,10 @@ function spawnPowerup(gridSize, snake, food, rand) {
     };
     const occupied = snake.some(s => s.x === pos.x && s.y === pos.y)
       || (food && food.x === pos.x && food.y === pos.y);
-    if (!occupied) return { ...pos, type, ttl: POWERUP_TTL_TICKS };
+    if (!occupied) {
+      const ttl = POWERUP_DEFS[type].kind === 'buff' ? POWERUP_TTL_TICKS : DEBUFF_TTL_TICKS;
+      return { ...pos, type, ttl };
+    }
   }
   return null;
 }
@@ -177,7 +185,8 @@ export function stepGame(state, rand = Math.random) {
     if (powerup.type === 'trap') {
       newScore = Math.max(0, newScore - TRAP_SCORE_PENALTY);
     } else {
-      effects[powerup.type] = POWERUP_EFFECT_TICKS;
+      effects[powerup.type] = POWERUP_DEFS[powerup.type].kind === 'buff'
+        ? BUFF_EFFECT_TICKS : DEBUFF_EFFECT_TICKS;
     }
     powerup = null;
   }
@@ -259,7 +268,7 @@ export function setDirection(state, newDir) {
  * Resolve a pending question: award points (or not) and spawn new food.
  * Preserves the grown snake.
  */
-export function answerQuestion(state, isCorrect) {
+export function answerQuestion(state, isCorrect, rand = Math.random) {
   if (!state.pendingQuestion) return state;
 
   const { difficulty } = state.pendingQuestion;
@@ -273,6 +282,15 @@ export function answerQuestion(state, isCorrect) {
   const occupied = state.powerup ? [...state.snake, state.powerup] : state.snake;
   const newFood = spawnFood(newGridSize, occupied);
 
+  // Respuesta incorrecta: además de restar puntos, aplica un debuff aleatorio
+  // (inverse o doubletap) durante DEBUFF_EFFECT_TICKS.
+  const effects = { speed: 0, invincible: 0, inverse: 0, doubletap: 0, ...(state.effects ?? {}) };
+  let debuffApplied = null;
+  if (!isCorrect) {
+    debuffApplied = DEBUFF_TYPES[Math.floor(rand() * DEBUFF_TYPES.length)];
+    effects[debuffApplied] = DEBUFF_EFFECT_TICKS;
+  }
+
   return {
     ...state,
     gridSize: newGridSize,
@@ -280,6 +298,8 @@ export function answerQuestion(state, isCorrect) {
     score: newScore,
     pendingQuestion: null,
     gameOver: state.gameOver,
+    effects,
+    debuffApplied,
     // Correcta: la serpiente crece `points` segmentos (1 por tick) y se
     // acumula un acierto para acelerar ligeramente el juego.
     growthPending: (state.growthPending ?? 0) + (isCorrect ? points : 0),
