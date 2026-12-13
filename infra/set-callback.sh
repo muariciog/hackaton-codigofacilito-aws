@@ -36,25 +36,18 @@ umask 077
 TMP=$(mktemp)
 trap 'rm -f "$TMP"' EXIT
 
+# update-user-pool-client es full-replace: se manda la config COMPLETA del
+# describe menos los campos de solo-lectura. Recortar campos "no necesarios"
+# deja el client en un estado donde Cognito rechaza callbacks no-localhost
+# con redirect_mismatch (bug real sufrido en este proyecto).
 jq --arg cb "${FUNCTION_URL%/}/auth/callback" --argjson providers "$PROVIDERS" '
-  .UserPoolClient as $c |
-  {
-    UserPoolId: $c.UserPoolId,
-    ClientId: $c.ClientId,
-    ClientName: $c.ClientName,
-    ExplicitAuthFlows: $c.ExplicitAuthFlows,
-    SupportedIdentityProviders:
-      (if ($providers | index("Google")) then ["Google"] else $c.SupportedIdentityProviders end),
-    CallbackURLs: ([$c.CallbackURLs[]?, $cb] | unique),
-    LogoutURLs: $c.LogoutURLs,
-    AllowedOAuthFlows: $c.AllowedOAuthFlows,
-    AllowedOAuthFlowsUserPoolClient: $c.AllowedOAuthFlowsUserPoolClient,
-    AllowedOAuthScopes: $c.AllowedOAuthScopes,
-    EnableTokenRevocation: $c.EnableTokenRevocation,
-    RefreshTokenRotation: $c.RefreshTokenRotation,
-    TokenValidityUnits: $c.TokenValidityUnits,
-    AuthSessionValidity: $c.AuthSessionValidity
-  } | with_entries(select(.value != null))
+  .UserPoolClient
+  | del(.ClientSecret, .CreationDate, .LastModifiedDate, .ClientType)
+  | .CallbackURLs = ([.CallbackURLs[]?, $cb] | unique)
+  | .SupportedIdentityProviders =
+      (if ($providers | index("Google")) then (.SupportedIdentityProviders + ["Google"] | unique)
+       else .SupportedIdentityProviders end)
+  | .PreventUserExistenceErrors = (.PreventUserExistenceErrors // "LEGACY")
 ' <<<"$CURRENT" > "$TMP"
 
 aws cognito-idp update-user-pool-client --cli-input-json "file://$TMP" \

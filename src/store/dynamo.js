@@ -65,6 +65,24 @@ export function createDynamoStore({
       }
     },
 
+    // Solo cambia el perfil: los scores ya escritos guardan el username como
+    // snapshot en el atributo y en el sk (contrato del PLAN).
+    async updateUsername(sub, username) {
+      try {
+        await doc.send(new UpdateCommand({
+          TableName: usersTable,
+          Key: { pk: userPk(sub) },
+          UpdateExpression: 'SET username = :u',
+          ConditionExpression: 'attribute_exists(pk)',
+          ExpressionAttributeValues: { ':u': username },
+        }));
+        return true;
+      } catch (e) {
+        if (e.name === 'ConditionalCheckFailedException') return false;
+        throw e;
+      }
+    },
+
     async addScore({ score, category, username, snakeColor, createdAt = new Date().toISOString() }) {
       // shortcut: dos scores del mismo usuario con igual puntaje en el mismo
       // milisegundo comparten SK y el último pisa al anterior; el contrato del

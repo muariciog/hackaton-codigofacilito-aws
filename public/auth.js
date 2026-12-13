@@ -1,9 +1,10 @@
 const authOverlay = document.getElementById('authOverlay');
 const authError = document.getElementById('authError');
-const googleLogin = document.getElementById('googleLogin');
+const loginBtn = document.getElementById('loginBtn');
 const userBar = document.getElementById('userBar');
 const userName = document.getElementById('userName');
 const snakeColorInput = document.getElementById('snakeColor');
+const userNameInput = document.getElementById('userNameInput');
 const logoutBtn = document.getElementById('logoutBtn');
 
 let currentUser = null;
@@ -19,7 +20,7 @@ export function isAuthenticated() {
 export function showAuthOverlay(message = '') {
   authError.textContent = message;
   authOverlay.hidden = false;
-  googleLogin.focus();
+  loginBtn.focus();
 }
 
 export function hideAuthOverlay() {
@@ -27,7 +28,7 @@ export function hideAuthOverlay() {
   authError.textContent = '';
 }
 
-// El login es un redirect a /auth/login (Cognito + Google): no viajan credenciales.
+// El login es un redirect a /auth/login (Cognito, email OTP): no viajan credenciales.
 export async function getMe() {
   const res = await fetch('/api/me');
   if (res.status === 401) return null;
@@ -52,6 +53,41 @@ async function saveSnakeColor(color) {
   return data.snakeColor;
 }
 
+async function saveUsername(name) {
+  const res = await fetch('/api/me/username', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: name }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'No se pudo guardar el nombre');
+  currentUser = { ...currentUser, username: data.username };
+  userName.textContent = data.username;
+  return data.username;
+}
+
+function beginUsernameEdit() {
+  if (!currentUser) return;
+  userNameInput.value = currentUser.username;
+  userName.hidden = true;
+  userNameInput.hidden = false;
+  userNameInput.focus();
+  userNameInput.select();
+}
+
+function endUsernameEdit(commit) {
+  if (userNameInput.hidden) return;
+  const name = userNameInput.value.trim();
+  userNameInput.hidden = true;
+  userName.hidden = false;
+  if (!commit || !name || name === currentUser?.username) return;
+  userName.textContent = name;
+  saveUsername(name).catch(err => {
+    console.error(err);
+    userName.textContent = currentUser?.username ?? '';
+  });
+}
+
 function applyUser(user) {
   currentUser = user;
   userName.textContent = user.username;
@@ -72,6 +108,12 @@ export async function initAuth() {
       snakeColorInput.value = currentUser?.snakeColor || '#22c55e';
     }
   });
+  userName.addEventListener('click', beginUsernameEdit);
+  userNameInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); endUsernameEdit(true); }
+    else if (e.key === 'Escape') endUsernameEdit(false);
+  });
+  userNameInput.addEventListener('blur', () => endUsernameEdit(true));
   logoutBtn.addEventListener('click', async () => {
     await logout();
     location.reload();

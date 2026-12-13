@@ -1,17 +1,30 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
+import { existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { CATEGORIES } from '../public/questions.js';
 import { createAuthRoutes, createRequireAuth } from './auth.js';
 
-const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+// Local: src/../public. En la Lambda todo queda bundleado en index.mjs en la
+// raíz del paquete y public/ se copia a <root>/public (ver bundling en CDK).
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = [join(HERE, 'public'), join(HERE, '..', 'public')].find(existsSync);
 const DEFAULT_COLOR = '#22c55e';
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
-const VALID_CATEGORIES = new Set(CATEGORIES.map(c => c.id));
+// 3-20 caracteres: letras/dígitos unicode + espacio, punto, guion y underscore.
+const USERNAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{2,19}$/u;
+// 'custom': categoría dinámica de preguntas generadas con IA (Bedrock).
+const VALID_CATEGORIES = new Set([...CATEGORIES.map(c => c.id), 'custom']);
+// Anti prompt-injection: el tema solo admite letras/números unicode y
+// puntuación básica — sin comillas, backslashes ni delimitadores que puedan
+// romper la plantilla del prompt.
+const TOPIC_RE = /^[\p{L}\p{N} ,.¿?¡!():;&\-–—]+$/u;
+const GENERATE_LIMIT = 5;            // generaciones por usuario…
+const GENERATE_WINDOW_MS = 60_000;   // …por minuto (ventana deslizante)
 const wrap = handler => (req, res, next) => handler(req, res, next).catch(next);
 
-export function createApp({ store, verifyToken, authConfig = {}, exchangeCode } = {}) {
+export function createApp({ store, verifyToken, authConfig = {}, exchangeCode, generateQuestions } = {}) {
   if (!store) throw new Error('createApp requiere store');
   if (typeof verifyToken !== 'function') throw new Error('createApp requiere verifyToken');
 
@@ -58,6 +71,18 @@ export function createApp({ store, verifyToken, authConfig = {}, exchangeCode } 
     res.json({ snakeColor: color });
   }));
 
+  app.patch('/api/me/username', requireAuth, wrap(async (req, res) => {
+    const { username } = req.body ?? {};
+    const name = typeof username === 'string' ? username.trim() : '';
+    if (!USERNAME_RE.test(name)) {
+      return res.status(400).json({ error: 'Nombre inválido (3-20 caracteres: letras, números, espacios, . _ -)' });
+    }
+    if (!await store.updateUsername(req.user.sub, name)) {
+      return res.status(404).json({ error: 'Usuario no encontrado' });
+    }
+    res.json({ username: name });
+  }));
+
   app.post('/api/scores', requireAuth, wrap(async (req, res) => {
     const { score, category = 'general' } = req.body ?? {};
     if (!Number.isInteger(score) || score < 0) {
@@ -76,6 +101,47 @@ export function createApp({ store, verifyToken, authConfig = {}, exchangeCode } 
       username: user.username,
       snakeColor: user.snakeColor,
     }));
+  }));
+
+  // Rate limit en memoria para la generación con IA: ventana deslizante por sub.
+  const generateUsage = new Map();
+  function rateLimited(sub) {
+    const now = Date.now();
+    if (generateUsage.size > 1000) {
+      for (const [key, ts] of generateUsage) {
+        if (ts.every(t => now - t >= GENERATE_WINDOW_MS)) generateUsage.delete(key);
+      }
+    }
+    const hits = (generateUsage.get(sub) ?? []).filter(t => now - t < GENERATE_WINDOW_MS);
+    generateUsage.set(sub, hits);
+    if (hits.length >= GENERATE_LIMIT) return true;
+    hits.push(now);
+    return false;
+  }
+
+  // Genera preguntas con IA (Bedrock) para un tema libre del usuario.
+  app.post('/api/questions/generate', requireAuth, wrap(async (req, res) => {
+    if (typeof generateQuestions !== 'function') {
+      return res.status(503).json({ error: 'Generación de preguntas no disponible' });
+    }
+    const topic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : '';
+    if (topic.length < 3 || topic.length > 60 || !TOPIC_RE.test(topic)) {
+      return res.status(400).json({ error: 'Tema inválido (3-60 caracteres: letras, números y puntuación básica)' });
+    }
+    if (rateLimited(req.user.sub)) {
+      return res.status(429).json({ error: 'Límite de generaciones alcanzado; intenta de nuevo en un minuto' });
+    }
+    try {
+      const questions = await generateQuestions(topic);
+      const total = questions.easy.length + questions.medium.length + questions.hard.length;
+      if (total < 6) {
+        return res.status(502).json({ error: 'La IA generó muy pocas preguntas válidas; intenta con otro tema' });
+      }
+      res.json({ topic, questions });
+    } catch (err) {
+      console.error('Error generando preguntas con Bedrock:', err.message);
+      res.status(502).json({ error: 'No se pudieron generar preguntas con IA' });
+    }
   }));
 
   app.get('/api/leaderboard', wrap(async (req, res) => {

@@ -1,8 +1,10 @@
 /**
- * Banco de preguntas por categoría y dificultad (60 preguntas por categoría = 300 total)
+ * Banco de preguntas por categoría y dificultad (120 preguntas por categoría = 600 total)
  * Categorías: aws, history, science, geography, general
- * Dificultades: easy, medium, hard (20 preguntas por dificultad por categoría)
+ * Dificultades: easy, medium, hard (40 preguntas por dificultad por categoría)
  */
+import { EXTRA_QUESTIONS } from './questions-extra.js';
+
 export const QUESTIONS = {
   aws: {
     easy: [
@@ -2295,13 +2297,13 @@ export const QUESTIONS = {
         ]
       },
       {
-        q: "¿Qué isla es la más grande del Mediterráneo?",
-        a: "Sicilia",
+        q: "¿En qué país está el desierto de Atacama?",
+        a: "Chile",
         options: [
-          "Sicilia",
-          "Cerdeña",
-          "Chipre",
-          "Córcega"
+          "Chile",
+          "Perú",
+          "Bolivia",
+          "Argentina"
         ]
       },
       {
@@ -2529,13 +2531,13 @@ export const QUESTIONS = {
         ]
       },
       {
-        q: "¿Cuál es el océano más grande?",
-        a: "Pacífico",
+        q: "¿Cuál es el ave no voladora más grande del mundo?",
+        a: "El avestruz",
         options: [
-          "Pacífico",
-          "Atlántico",
-          "Índico",
-          "Ártico"
+          "El avestruz",
+          "El emú",
+          "El casuario",
+          "El pingüino emperador"
         ]
       },
       {
@@ -2771,13 +2773,13 @@ export const QUESTIONS = {
         ]
       },
       {
-        q: "¿En qué año llegó el hombre a la Luna?",
-        a: "1969",
+        q: "¿Cuántos jugadores de un equipo de baloncesto hay en cancha?",
+        a: "5",
         options: [
-          "1969",
-          "1965",
-          "1971",
-          "1959"
+          "5",
+          "6",
+          "4",
+          "7"
         ]
       },
       {
@@ -2843,13 +2845,13 @@ export const QUESTIONS = {
     ],
     hard: [
       {
-        q: "¿Cuál es la capital de Australia?",
-        a: "Canberra",
+        q: "¿Qué civilización inventó la pólvora?",
+        a: "La china",
         options: [
-          "Canberra",
-          "Sídney",
-          "Melbourne",
-          "Perth"
+          "La china",
+          "La india",
+          "La persa",
+          "La egipcia"
         ]
       },
       {
@@ -2863,33 +2865,33 @@ export const QUESTIONS = {
         ]
       },
       {
-        q: "¿En qué año cayó el Muro de Berlín?",
-        a: "1989",
+        q: "¿Qué civilización precolombina construyó Chichén Itzá?",
+        a: "Los mayas",
         options: [
-          "1989",
-          "1985",
-          "1991",
-          "1979"
+          "Los mayas",
+          "Los aztecas",
+          "Los incas",
+          "Los toltecas"
         ]
       },
       {
-        q: "¿Cuántos huesos tiene un adulto humano?",
-        a: "206",
+        q: "¿Qué instrumento mide la presión atmosférica?",
+        a: "El barómetro",
         options: [
-          "206",
-          "196",
-          "216",
-          "256"
+          "El barómetro",
+          "El termómetro",
+          "El higrómetro",
+          "El anemómetro"
         ]
       },
       {
-        q: "¿Quién escribió \"Cien años de soledad\"?",
-        a: "Gabriel García Márquez",
+        q: "¿Cuántos jugadores tiene un equipo de rugby XV?",
+        a: "15",
         options: [
-          "Gabriel García Márquez",
-          "Mario Vargas Llosa",
-          "Julio Cortázar",
-          "Jorge Luis Borges"
+          "15",
+          "11",
+          "13",
+          "7"
         ]
       },
       {
@@ -2923,13 +2925,13 @@ export const QUESTIONS = {
         ]
       },
       {
-        q: "¿Qué filósofo escribió \"El Príncipe\"?",
-        a: "Nicolás Maquiavelo",
+        q: "¿Qué filósofo griego fue condenado a muerte bebiendo cicuta?",
+        a: "Sócrates",
         options: [
-          "Nicolás Maquiavelo",
-          "Thomas Hobbes",
-          "John Locke",
-          "Jean-Jacques Rousseau"
+          "Sócrates",
+          "Platón",
+          "Aristóteles",
+          "Diógenes"
         ]
       },
       {
@@ -3013,23 +3015,23 @@ export const QUESTIONS = {
         ]
       },
       {
-        q: "¿Cuántos planetas tiene el sistema solar?",
-        a: "8",
+        q: "¿Qué elemento químico tiene como símbolo la letra K?",
+        a: "El potasio",
         options: [
-          "8",
-          "9",
-          "7",
-          "10"
+          "El potasio",
+          "El sodio",
+          "El calcio",
+          "El kriptón"
         ]
       },
       {
-        q: "¿Quién descubrió la penicilina?",
-        a: "Alexander Fleming",
+        q: "¿Qué constelación contiene las llamadas 'Tres Marías'?",
+        a: "Orión",
         options: [
-          "Alexander Fleming",
-          "Louis Pasteur",
-          "Marie Curie",
-          "Edward Jenner"
+          "Orión",
+          "Casiopea",
+          "La Osa Mayor",
+          "Escorpio"
         ]
       },
       {
@@ -3046,17 +3048,42 @@ export const QUESTIONS = {
   }
 };
 
+// Merge del banco extra: +20 preguntas por dificultad por categoría.
+for (const [cat, diffs] of Object.entries(EXTRA_QUESTIONS)) {
+  for (const [diff, list] of Object.entries(diffs)) {
+    QUESTIONS[cat][diff].push(...list);
+  }
+}
+
 /**
  * Selecciona una pregunta aleatoria de la categoría y dificultad dadas.
- * Devuelve la pregunta con opciones barajadas.
+ * `exclude` (Set de textos `q`) evita repetir preguntas ya hechas en la
+ * partida. Si el pool de la dificultad se agota, primero se usan preguntas
+ * no repetidas de las OTRAS dificultades de la misma categoría (garantiza
+ * hasta 120 preguntas únicas por partida); solo se repite cuando toda la
+ * categoría está agotada. Devuelve la pregunta con opciones barajadas.
  */
-export function getRandomQuestion(category, difficulty) {
-  const pool = QUESTIONS[category]?.[difficulty] || QUESTIONS.general[difficulty];
-  const item = pool[Math.floor(Math.random() * pool.length)];
+export function getRandomQuestion(category, difficulty, exclude) {
+  const cat = QUESTIONS[category] ?? QUESTIONS.general;
+  const full = cat[difficulty] || QUESTIONS.general[difficulty];
+  const pool = exclude?.size ? full.filter(item => !exclude.has(item.q)) : full;
+  let list = pool;
+  if (!list.length && exclude?.size) {
+    // Dificultad agotada: cualquier pregunta no repetida de la categoría
+    list = Object.values(cat).flat().filter(item => !exclude.has(item.q));
+  }
+  if (!list.length) list = full;
+  const item = list[Math.floor(Math.random() * list.length)];
   const options = [...item.options];
   for (let i = options.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [options[i], options[j]] = [options[j], options[i]];
+  }
+  // Garantiza un orden distinto al del banco en cada generación: si el shuffle
+  // coincide con el original (~1/24 con 4 opciones), se rota aleatoriamente.
+  if (options.every((opt, i) => opt === item.options[i])) {
+    const shift = 1 + Math.floor(Math.random() * (options.length - 1));
+    for (let i = 0; i < options.length; i++) options[i] = item.options[(i + shift) % options.length];
   }
   return { ...item, options };
 }

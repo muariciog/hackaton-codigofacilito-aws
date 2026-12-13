@@ -22,6 +22,7 @@
     "smoke": "curl -fsS \"$FUNCTION_URL/api/health\""
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1189.0",
     "@aws-sdk/client-dynamodb": "^3.1189.0",
     "@aws-sdk/lib-dynamodb": "^3.1189.0",
     "aws-jwt-verify": "^5.2.1",

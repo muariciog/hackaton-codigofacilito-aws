@@ -1,5 +1,5 @@
 import { createGame, stepGame, setDirection, answerQuestion, checkAnswer, getPointsForDifficulty, getRandomQuestion, getDifficultyForScore, getGridSize } from './snake-core.js';
-import { CATEGORIES } from './questions.js';
+import { CATEGORIES, QUESTIONS } from './questions.js';
 import { initAuth, isAuthenticated, showAuthOverlay } from './auth.js';
 import { initLeaderboard, refreshLeaderboard } from './leaderboard.js';
 
@@ -16,14 +16,25 @@ const questionPanelEl = document.getElementById('questionPanel');
 const questionMetaEl = document.getElementById('questionMeta');
 const questionPointsEl = document.getElementById('questionPoints');
 const questionCountdownEl = document.getElementById('questionCountdown');
+const questionTimerEl = document.getElementById('questionTimer');
 const questionTextEl = document.getElementById('questionText');
 const questionOptionsEl = document.getElementById('questionOptions');
 const rightSidebar = document.getElementById('rightSidebar');
+const arenaBannerEl = document.getElementById('arenaBanner');
+const powerupStatusEl = document.getElementById('powerupStatus');
+const helpBtn = document.getElementById('helpBtn');
+const helpOverlay = document.getElementById('helpOverlay');
+const helpClose = document.getElementById('helpClose');
+const customTopicInput = document.getElementById('customTopicInput');
+const generateTopicBtn = document.getElementById('generateTopicBtn');
+const aiTopicStatus = document.getElementById('aiTopicStatus');
 
 // Config - Fixed canvas size, variable internal grid
 const CANVAS_SIZE = 640;
-const INITIAL_SPEED_MS = 120;
+const INITIAL_SPEED_MS = 130;
 const MIN_SPEED_MS = 55;
+const SPEED_STEP_MS = 2;      // −2 ms por respuesta correcta (aceleración leve)
+const QUESTION_TIME_MS = 5000; // 5 s para responder; se agota = incorrecta
 
 // State
 let gameState = null;
@@ -41,11 +52,37 @@ let scoreSubmitted = false;
 let isAnswering = false;
 let countdownTimer = null;
 let countdownSeconds = 0;
+let questionTimer = null;    // cuenta atrás de 5 s para responder
+let questionDeadline = 0;
+let questionTimedOut = false;
 
 // Animations
 let foodPulsePhase = 0;
 let eatFlashAlpha = 0;
 let eatFlashColor = 'rgba(163, 230, 53, 0.6)';
+
+// Animación de expansión de arena: interpola el grid dibujado entre el
+// tamaño anterior y el nuevo (zoom-out suave) + banner + pulso del wrapper.
+const GRID_ANIM_MS = 800;
+let displayedGrid = 16;
+let gridAnim = null;
+
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function triggerGridAnim(to) {
+  gridAnim = { from: displayedGrid, to, t0: performance.now() };
+  canvasWrapper.classList.remove('arena-expand');
+  void canvasWrapper.offsetWidth; // reinicia la animación CSS
+  canvasWrapper.classList.add('arena-expand');
+  if (arenaBannerEl) {
+    arenaBannerEl.textContent = `⚡ Arena ampliada · ${to}×${to}`;
+    arenaBannerEl.classList.remove('show');
+    void arenaBannerEl.offsetWidth;
+    arenaBannerEl.classList.add('show');
+  }
+}
 
 // Snake color helpers
 function hexToRgb(hex) {
@@ -104,12 +141,44 @@ function getCellSize(gridSize) {
   return CANVAS_SIZE / gridSize;
 }
 
+// El buffer del canvas se dimensiona a los píxeles reales del wrapper
+// (tamaño visual × devicePixelRatio) y el dibujo se hace en coordenadas
+// lógicas de CANVAS_SIZE vía setTransform → nítido en cualquier pantalla.
 function resizeCanvas() {
-  canvas.width = CANVAS_SIZE;
-  canvas.height = CANVAS_SIZE;
-  canvas.style.width = CANVAS_SIZE + 'px';
-  canvas.style.height = CANVAS_SIZE + 'px';
+  const rect = canvasWrapper.getBoundingClientRect();
+  const cssSize = Math.max(64, Math.round(Math.min(rect.width, rect.height) || CANVAS_SIZE));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const px = Math.round(cssSize * dpr);
+  if (canvas.width === px && canvas.height === px) return;
+  canvas.width = px;
+  canvas.height = px;
+  ctx.setTransform(px / CANVAS_SIZE, 0, 0, px / CANVAS_SIZE, 0, 0);
 }
+
+// Escalado del stage de escritorio: el layout se dibuja a 1400×900 fijos y se
+// ajusta entero a la ventana → se ve idéntico en cualquier resolución.
+// En móvil (media query) el stage fluye en columna y no se escala.
+const STAGE_W = 1400;
+const STAGE_H = 900;
+const stageEl = document.getElementById('stage');
+const mobileMq = window.matchMedia('(max-width: 850px), (max-height: 540px)');
+
+function fitStage() {
+  if (!stageEl) { resizeCanvas(); return; }
+  if (mobileMq.matches) {
+    stageEl.style.zoom = '';
+    stageEl.style.transform = '';
+  } else {
+    const s = Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H);
+    if ('zoom' in stageEl.style) { stageEl.style.zoom = s; stageEl.style.transform = ''; }
+    else { stageEl.style.transform = `scale(${s})`; }
+  }
+  resizeCanvas();
+}
+
+window.addEventListener('resize', fitStage);
+window.addEventListener('orientationchange', fitStage);
+if (mobileMq.addEventListener) mobileMq.addEventListener('change', fitStage);
 
 function drawGrid(grid, cell) {
   ctx.strokeStyle = lightArena ? 'rgba(15, 23, 42, 0.12)' : 'rgba(6, 182, 212, 0.04)';
@@ -139,6 +208,39 @@ function drawFood(grid, cell) {
   ctx.beginPath(); ctx.arc(cx - radius * 0.3, cy - radius * 0.3, radius * 0.25, 0, Math.PI * 2); ctx.fill();
 }
 
+const POWERUP_STYLE = {
+  speed: { color: '#f59e0b', icon: '⚡', label: 'Turbo' },
+  invincible: { color: '#a78bfa', icon: '🛡', label: 'Invencible' },
+  inverse: { color: '#f87171', icon: '🙃', label: 'Controles invertidos' },
+  doubletap: { color: '#fb923c', icon: '✌️', label: 'Doble toque' },
+  trap: { color: '#84cc16', icon: '🍏', label: 'Manzana trampa' },
+};
+// Orden de prioridad para el aro de la cabeza si hay varios efectos activos
+const EFFECT_RING = { invincible: 'rgba(167, 139, 250, 0.95)', speed: 'rgba(245, 158, 11, 0.95)', inverse: 'rgba(248, 113, 113, 0.95)', doubletap: 'rgba(251, 146, 60, 0.95)' };
+
+function drawPowerup(grid, cell) {
+  const p = gameState?.powerup;
+  if (!p) return;
+  // Parpadea cuando le queda poco tiempo en pantalla
+  if (p.ttl < 20 && Math.floor(p.ttl / 4) % 2 === 0) return;
+  const style = POWERUP_STYLE[p.type] ?? POWERUP_STYLE.speed;
+  const pulse = Math.sin(foodPulsePhase * 1.4) * 0.12 + 0.88;
+  const cx = (p.x + 0.5) * cell;
+  const cy = (p.y + 0.5) * cell;
+  const radius = cell * 0.42 * pulse;
+  const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 2.2);
+  gradient.addColorStop(0, style.color + '55');
+  gradient.addColorStop(1, style.color + '00');
+  ctx.fillStyle = gradient;
+  ctx.beginPath(); ctx.arc(cx, cy, radius * 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(10, 15, 26, 0.85)'; ctx.fill();
+  ctx.strokeStyle = style.color; ctx.lineWidth = Math.max(1, cell * 0.08); ctx.stroke();
+  ctx.font = `${Math.max(10, cell * 0.55)}px serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(style.icon, cx, cy + cell * 0.03);
+}
+
 function drawSnake(grid, cell) {
   if (!gameState?.snake) return;
   const { h, s, l } = baseHsl;
@@ -155,6 +257,18 @@ function drawSnake(grid, cell) {
     const radius = Math.max(1.5, cell * 0.2);
     ctx.beginPath(); ctx.roundRect(x, y, w, h_, radius); ctx.fill();
     if (i === 0) {
+      // Aros de efectos activos en la cabeza (uno por efecto, interior→exterior)
+      const eff = gameState.effects ?? {};
+      let ring = 0;
+      for (const [type, color] of Object.entries(EFFECT_RING)) {
+        if (eff[type] > 0) {
+          const pad = 1 + ring * 3;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = Math.max(1.5, cell * 0.1);
+          ctx.beginPath(); ctx.roundRect(x - pad, y - pad, w + pad * 2, h_ + pad * 2, radius + pad); ctx.stroke();
+          ring++;
+        }
+      }
       const eyeSize = Math.max(1.5, cell * 0.1);
       const eyeOffset = cell * 0.22;
       const dir = gameState.direction;
@@ -181,7 +295,7 @@ function drawEatFlash() {
 }
 
 function drawGameOver() {
-  const w = canvas.width; const h = canvas.height;
+  const w = CANVAS_SIZE; const h = CANVAS_SIZE;
   const fs = 1.375; // matches --fs-scale
   ctx.fillStyle = 'rgba(10, 15, 26, 0.92)'; ctx.fillRect(0, 0, w, h);
   ctx.textAlign = 'center';
@@ -194,20 +308,45 @@ function drawGameOver() {
   ctx.font = `400 ${0.85 * fs}rem "Space Grotesk", system-ui, sans-serif`;
   ctx.fillStyle = 'rgba(6, 182, 212, 0.8)'; ctx.fillText(`Arena máxima: ${maxGridSizeReached}×${maxGridSizeReached}`, w / 2, h / 2 + 40);
   ctx.font = `400 ${0.75 * fs}rem "Space Grotesk", system-ui, sans-serif`;
-  ctx.fillStyle = 'rgba(100, 116, 139, 0.8)'; ctx.fillText('Presiona ESPACIO para reiniciar', w / 2, h / 2 + 75);
+  ctx.fillStyle = 'rgba(100, 116, 139, 0.8)';
+  const restartHint = (navigator.maxTouchPoints > 0) ? 'Toca la pantalla para reiniciar' : 'Presiona ESPACIO para reiniciar';
+  ctx.fillText(restartHint, w / 2, h / 2 + 75);
+}
+
+function clearQuestionTimer() {
+  if (questionTimer) { clearInterval(questionTimer); questionTimer = null; }
+  questionTimerEl.hidden = true; questionTimerEl.classList.remove('urgent');
+}
+
+function startQuestionTimer() {
+  clearQuestionTimer();
+  questionTimedOut = false;
+  questionDeadline = performance.now() + QUESTION_TIME_MS;
+  questionTimerEl.hidden = false;
+  questionTimerEl.classList.remove('urgent');
+  questionTimerEl.textContent = `⏱ ${QUESTION_TIME_MS / 1000}s`;
+  questionTimer = setInterval(() => {
+    const remain = questionDeadline - performance.now();
+    if (remain <= 0) { clearQuestionTimer(); submitAnswer(null); return; }
+    questionTimerEl.textContent = `⏱ ${Math.ceil(remain / 1000)}s`;
+    questionTimerEl.classList.toggle('urgent', remain <= 2000);
+  }, 100);
 }
 
 function clearCountdown() {
   if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
   isAnswering = false; countdownSeconds = 0;
   questionCountdownEl.hidden = true; questionCountdownEl.classList.remove('visible');
+  clearQuestionTimer();
 }
 
 function submitAnswer(chosenOption, clickedBtn) {
   if (!gameState?.pendingQuestion || isAnswering) return;
   isAnswering = true;
+  clearQuestionTimer();
   const currentQuestion = gameState.pendingQuestion;
-  const isCorrect = checkAnswer(currentQuestion.question, chosenOption);
+  questionTimedOut = chosenOption == null; // sin respuesta antes de los 5 s
+  const isCorrect = !questionTimedOut && checkAnswer(currentQuestion.question, chosenOption);
   const buttons = Array.from(questionOptionsEl.querySelectorAll('.option-btn'));
   buttons.forEach(btn => {
     btn.disabled = true;
@@ -217,11 +356,14 @@ function submitAnswer(chosenOption, clickedBtn) {
   eatFlashAlpha = 0.4;
   eatFlashColor = isCorrect ? 'rgba(163, 230, 53, 0.5)' : 'rgba(248, 113, 113, 0.5)';
   countdownSeconds = 3;
-  questionCountdownEl.textContent = `Reanudando en ${countdownSeconds}s`;
+  const resumeLabel = () => questionTimedOut
+    ? `⏱ Tiempo agotado · Reanudando en ${countdownSeconds}s`
+    : `Reanudando en ${countdownSeconds}s`;
+  questionCountdownEl.textContent = resumeLabel();
   questionCountdownEl.hidden = false; questionCountdownEl.classList.add('visible');
   countdownTimer = setInterval(() => {
     countdownSeconds -= 1;
-    if (countdownSeconds > 0) questionCountdownEl.textContent = `Reanudando en ${countdownSeconds}s`;
+    if (countdownSeconds > 0) questionCountdownEl.textContent = resumeLabel();
     else { clearCountdown(); gameState = answerQuestion(gameState, isCorrect); lastTime = performance.now(); accumulator = 0; updateUI(); }
   }, 1000);
 }
@@ -251,14 +393,28 @@ function renderQuestionPanel() {
     return btn;
   });
   questionOptionsEl.replaceChildren(...buttons);
+  startQuestionTimer();
   requestAnimationFrame(() => { questionPanelEl.hidden = false; requestAnimationFrame(() => questionPanelEl.classList.add('visible')); });
 }
 
 function updateUI() {
   if (!gameState) return;
+  if (gameState.gridSize > maxGridSizeReached) {
+    maxGridSizeReached = gameState.gridSize;
+    triggerGridAnim(gameState.gridSize);
+  }
   scoreEl.textContent = gameState.score;
   gridSizeEl.textContent = `${maxGridSizeReached}×${maxGridSizeReached}`;
   currentCategoryEl.textContent = CATEGORIES.find(c => c.id === gameState.category)?.name ?? gameState.category;
+  // Efectos activos con cuenta regresiva aproximada en segundos
+  if (powerupStatusEl) {
+    const eff = gameState.effects ?? {};
+    const secs = ticks => Math.ceil(ticks * speedMs / 1000);
+    const parts = Object.keys(EFFECT_RING)
+      .filter(k => eff[k] > 0)
+      .map(k => `${POWERUP_STYLE[k].icon} ${secs(eff[k])}s`);
+    powerupStatusEl.textContent = parts.length ? parts.join(' ') : '—';
+  }
   renderQuestionPanel();
 }
 
@@ -289,6 +445,8 @@ function startGame() {
   clearCountdown();
   gameState = createGame(0, selectedCategory);
   maxGridSizeReached = 16;
+  displayedGrid = 16; gridAnim = null;
+  canvasWrapper.classList.remove('arena-expand');
   scoreSubmitted = false;
   running = true; started = true;
   startOverlay.classList.add('hidden');
@@ -303,6 +461,8 @@ function resetGame() {
   clearCountdown();
   gameState = createGame(0, selectedCategory);
   maxGridSizeReached = 16;
+  displayedGrid = 16; gridAnim = null;
+  canvasWrapper.classList.remove('arena-expand');
   scoreSubmitted = false;
   running = true; started = true;
   canvasWrapper.classList.remove('game-over');
@@ -318,27 +478,39 @@ function gameLoop(timestamp) {
   const delta = timestamp - lastTime;
   lastTime = timestamp;
   accumulator += delta;
-  while (accumulator >= speedMs) {
+  // La velocidad base sube levemente con cada respuesta correcta
+  speedMs = Math.max(MIN_SPEED_MS, INITIAL_SPEED_MS - (gameState.correctAnswers ?? 0) * SPEED_STEP_MS);
+  // Turbo activo: la serpiente avanza más rápido por tick
+  const tickMs = gameState.effects?.speed > 0
+    ? Math.max(MIN_SPEED_MS, Math.round(speedMs * 0.55))
+    : speedMs;
+  while (accumulator >= tickMs) {
     if (!gameState.pendingQuestion) {
       gameState = stepGame(gameState);
-      if (gameState.gridSize > maxGridSizeReached) maxGridSizeReached = gameState.gridSize;
       if (gameState.gridSize < maxGridSizeReached) gameState = { ...gameState, gridSize: maxGridSizeReached };
       if (gameState.pendingQuestion) { eatFlashAlpha = 0.35; eatFlashColor = 'rgba(6, 182, 212, 0.5)'; }
     }
-    accumulator -= speedMs;
+    accumulator -= tickMs;
     if (gameState.gameOver) { running = false; canvasWrapper.classList.add('game-over'); showRightSidebar(); submitScore(); break; } // Show sidebar on game over
   }
   draw(); updateUI(); requestAnimationFrame(gameLoop);
 }
 
 function draw() {
-  const grid = gameState?.gridSize ?? 16;
-  const renderGrid = Math.max(grid, maxGridSizeReached);
+  const targetGrid = gameState ? Math.max(gameState.gridSize, maxGridSizeReached) : 16;
+  let renderGrid = targetGrid;
+  if (gridAnim) {
+    const t = Math.min(1, (performance.now() - gridAnim.t0) / GRID_ANIM_MS);
+    renderGrid = gridAnim.from + (gridAnim.to - gridAnim.from) * easeOutCubic(t);
+    if (t >= 1) { gridAnim = null; renderGrid = targetGrid; }
+  }
+  displayedGrid = renderGrid;
   const cell = getCellSize(renderGrid);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
   drawGrid(renderGrid, cell);
   if (!gameState) return;
   drawFood(renderGrid, cell);
+  drawPowerup(renderGrid, cell);
   drawSnake(renderGrid, cell);
   drawEatFlash();
   if (gameState.gameOver) drawGameOver();
@@ -367,14 +539,97 @@ window.addEventListener('keydown', e => {
   const dirMap = { ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 }, ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 } };
   if (dirMap[e.key]) {
     e.preventDefault();
-    const candidate = dirMap[e.key];
-    const currentDir = gameState.direction;
-    const opposite = candidate.x + currentDir.x === 0 && candidate.y + currentDir.y === 0;
-    if (!opposite) gameState = setDirection(gameState, candidate);
+    applyDirection(dirMap[e.key]);
   }
 });
 
+// Dirección "armada" por el primer toque cuando el debuff doubletap está activo
+let doubleTapPending = null;
+
+function applyDirection(dir) {
+  if (!started || !running || !gameState || gameState.pendingQuestion || gameState.gameOver) return;
+  const eff = gameState.effects ?? {};
+  if (eff.doubletap > 0) {
+    if (doubleTapPending && doubleTapPending.x === dir.x && doubleTapPending.y === dir.y) {
+      doubleTapPending = null; // segundo toque igual: confirma el giro
+    } else {
+      doubleTapPending = dir;  // primer toque solo arma la dirección
+      return;
+    }
+  }
+  // Controles invertidos: la dirección pulsada se invierte
+  if (eff.inverse > 0) dir = { x: -dir.x, y: -dir.y };
+  const currentDir = gameState.direction;
+  const opposite = dir.x + currentDir.x === 0 && dir.y + currentDir.y === 0;
+  if (!opposite) gameState = setDirection(gameState, dir);
+}
+
+// Controles táctiles: D-pad y swipe sobre el canvas
+document.querySelectorAll('#touchPad [data-dir]').forEach(btn => {
+  const dirs = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
+  btn.addEventListener('pointerdown', e => { e.preventDefault(); applyDirection(dirs[btn.dataset.dir]); });
+});
+
+let swipeStart = null;
+canvasWrapper.addEventListener('touchstart', e => {
+  swipeStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: true });
+canvasWrapper.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+canvasWrapper.addEventListener('touchend', e => {
+  if (!swipeStart) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - swipeStart.x;
+  const dy = t.clientY - swipeStart.y;
+  swipeStart = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) {
+    // Tap: iniciar o reiniciar (equivale a Space)
+    if (!started) startGame();
+    else if (gameState?.gameOver) resetGame();
+    return;
+  }
+  const dir = Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
+  applyDirection(dir);
+}, { passive: true });
+
 canvasWrapper.addEventListener('click', () => canvasWrapper.focus());
+
+// Genera preguntas de un tema libre con IA (Bedrock) y las activa como
+// categoría 'custom' para la siguiente partida.
+generateTopicBtn?.addEventListener('click', async () => {
+  const topic = (customTopicInput?.value ?? '').trim();
+  if (topic.length < 3) {
+    aiTopicStatus.textContent = 'Escribe un tema (mín. 3 caracteres)';
+    return;
+  }
+  generateTopicBtn.disabled = true;
+  aiTopicStatus.textContent = '⏳ Generando preguntas con IA…';
+  try {
+    const res = await fetch('/api/questions/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Error al generar preguntas');
+    QUESTIONS.custom = data.questions;
+    const cat = CATEGORIES.find(c => c.id === 'custom');
+    if (cat) cat.name = `IA: ${topic}`;
+    else CATEGORIES.push({ id: 'custom', name: `IA: ${topic}`, icon: '✨' });
+    populateCategorySelect();
+    selectedCategory = 'custom';
+    categorySelectEl.value = 'custom';
+    const total = Object.values(data.questions).flat().length;
+    aiTopicStatus.textContent = `✓ ${total} preguntas de "${topic}" listas`;
+  } catch (err) {
+    aiTopicStatus.textContent = `✗ ${err.message || 'No se pudo generar. Intenta de nuevo.'}`;
+  } finally {
+    generateTopicBtn.disabled = false;
+  }
+});
+
+helpBtn?.addEventListener('click', () => { helpOverlay.hidden = false; });
+helpClose?.addEventListener('click', () => { helpOverlay.hidden = true; });
+helpOverlay?.addEventListener('click', e => { if (e.target === helpOverlay) helpOverlay.hidden = true; });
 
 function populateCategorySelect() {
   if (!categorySelectEl) return;
@@ -395,5 +650,5 @@ if (startBtn) startBtn.addEventListener('click', () => { if (!started) startGame
 initAuth().then(user => { if (user?.snakeColor) setSnakeColor(user.snakeColor); });
 initLeaderboard();
 
-resizeCanvas();
+fitStage();
 requestAnimationFrame(gameLoop);
