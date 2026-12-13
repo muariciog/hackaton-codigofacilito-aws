@@ -2,6 +2,7 @@
 import { createApp } from './src/app.js';
 import { createStore } from './src/store.js';
 import { cognitoConfig, createCognitoVerifier, exchangeCode } from './src/auth.js';
+import { generateQuestions } from './src/bedrock.js';
 
 const PORT = process.env.PORT || 3000;
 const authConfig = cognitoConfig();
@@ -16,6 +17,7 @@ const app = createApp({
   verifyToken: verifyToken ?? (() => { throw new Error('Cognito no configurado'); }),
   authConfig,
   exchangeCode,
+  generateQuestions,
 });
 
 const server = app.listen(PORT, () => {

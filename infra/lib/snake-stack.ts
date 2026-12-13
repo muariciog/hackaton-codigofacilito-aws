@@ -36,12 +36,23 @@ export class SnakeStack extends cdk.Stack {
       sortKey: { name: 'sk', type: dynamodb.AttributeType.STRING },
     });
 
-    // Hito 5.3: Managed Login v2 exige el plan Essentials; sin auto-registro.
+    // Hito 5.3: Managed Login v2 exige el plan Essentials. Auth passwordless:
+    // el usuario pone su email y Cognito le manda un código de un solo uso.
+    // Sin Google, sin passwords, sin consolas externas.
     const userPool = new cognito.UserPool(this, 'UserPool', {
       userPoolName: 'snake-hackathon',
       featurePlan: cognito.FeaturePlan.ESSENTIALS,
-      selfSignUpEnabled: false,
+      selfSignUpEnabled: true,
       signInAliases: { email: true },
+      autoVerify: { email: true },
+      // Cognito no permite apagar 'password' por completo, pero el usuario
+      // puede elegir siempre el código por email y nunca crear una.
+      signInPolicy: {
+        allowedFirstAuthFactors: {
+          password: true,
+          emailOtp: true,
+        },
+      },
       standardAttributes: {
         email: { required: true, mutable: true },
         fullname: { required: false, mutable: true },
@@ -54,11 +65,13 @@ export class SnakeStack extends cdk.Stack {
       managedLoginVersion: cognito.ManagedLoginVersion.NEWER_MANAGED_LOGIN,
     });
 
-    // El provider Google se agrega en `set-callback.sh`: Cognito rechaza un
-    // app client que nombre un IdP inexistente y el IdP se crea fuera de CDK.
+    // Passwordless email OTP: el flujo `user` (ALLOW_USER_AUTH) permite el
+    // sign-in por código de un solo uso. Cognito agrega siempre
+    // ALLOW_REFRESH_TOKEN_AUTH. Para reactivar Google: create-google-idp.sh.
     const client = userPool.addClient('WebClient', {
       generateSecret: false,
       authFlows: {
+        user: true,
         userPassword: false,
         userSrp: false,
         custom: false,
@@ -89,19 +102,30 @@ export class SnakeStack extends cdk.Stack {
       runtime: lambda.Runtime.NODEJS_22_X,
       architecture: lambda.Architecture.ARM_64,
       memorySize: 256,
-      timeout: cdk.Duration.seconds(10),
+      timeout: cdk.Duration.seconds(30), // Bedrock puede tardar varios segundos
       logGroup,
       environment: {
         USER_POOL_ID: userPool.userPoolId,
         USER_POOL_CLIENT_ID: client.userPoolClientId,
-        COGNITO_DOMAIN: `https://${domain.domainName}`,
+        COGNITO_DOMAIN: domain.baseUrl(),
         USERS_TABLE: usersTable.tableName,
         SCORES_TABLE: scoresTable.tableName,
+        BEDROCK_MODEL_ID: 'us.amazon.nova-pro-v1:0',
         AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
       },
       // lambda.js usa top-level await: ESM obligatorio. Todo se bundlea para
-      // no depender de qué trae el runtime de Node 22.
-      bundling: { format: nodejs.OutputFormat.ESM, externalModules: ['aws-sdk'], banner: 'import { createRequire } from "module"; const require = createRequire(import.meta.url);' },
+      // no depender de qué trae el runtime de Node 22. esbuild solo empaqueta
+      // los imports, así que public/ se copia al output con commandHooks.
+      bundling: {
+        format: nodejs.OutputFormat.ESM,
+        externalModules: ['aws-sdk'],
+        banner: 'import { createRequire } from "module"; const require = createRequire(import.meta.url);',
+        commandHooks: {
+          beforeBundling: () => [],
+          afterBundling: (inputDir, outputDir) => [`cp -r "${inputDir}/public" "${outputDir}/public"`],
+          beforeInstall: () => [],
+        },
+      },
     });
 
     // Hito 5.6: permisos mínimos, solo las operaciones que usa src/store/dynamo.js.
@@ -110,13 +134,23 @@ export class SnakeStack extends cdk.Stack {
       resources: [usersTable.tableArn, scoresTable.tableArn],
     }));
 
+    // Generación de preguntas con IA: invoke sobre perfiles de inferencia
+    // regionales + los modelos fundacionales subyacentes (cross-region).
+    app.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['bedrock:InvokeModel'],
+      resources: [
+        `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/*`,
+        'arn:aws:bedrock:*::foundation-model/*',
+      ],
+    }));
+
     // Hito 5.5: Function URL sin auth de IAM; la app valida el JWT de Cognito.
     const fnUrl = app.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE });
 
     new cdk.CfnOutput(this, 'FunctionUrl', { value: fnUrl.url });
     new cdk.CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });
     new cdk.CfnOutput(this, 'UserPoolClientId', { value: client.userPoolClientId });
-    new cdk.CfnOutput(this, 'CognitoDomain', { value: `https://${domain.domainName}` });
+    new cdk.CfnOutput(this, 'CognitoDomain', { value: domain.baseUrl() });
     new cdk.CfnOutput(this, 'UsersTableName', { value: usersTable.tableName });
     new cdk.CfnOutput(this, 'ScoresTableName', { value: scoresTable.tableName });
   }

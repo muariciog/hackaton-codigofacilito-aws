@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Edu Snake — AWS Hackathon Edition</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -51,18 +51,29 @@
       font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
       background: var(--bg-deep);
       color: var(--text-primary);
+      display: flex; align-items: center; justify-content: center;
+      position: relative;
+      min-height: 100vh;
+      min-height: 100dvh;
+    }
+
+    /* Stage: layout a tamaño de diseño fijo; game.js lo escala (zoom/transform)
+       para que se vea idéntico en cualquier resolución de escritorio. */
+    #stage {
       display: grid;
       grid-template-rows: var(--header-height) var(--hud-height) 1fr var(--footer-height);
       grid-template-columns: var(--sidebar-width) 1fr var(--sidebar-width);
-      grid-template-areas: 
+      grid-template-areas:
         "header header header"
         "hud hud hud"
         "left-sidebar arena right-sidebar"
         "footer footer footer";
       gap: 12px;
       padding: 12px;
-      position: relative;
-      min-height: 100vh;
+      width: 1400px;
+      height: 900px;
+      flex-shrink: 0;
+      transform-origin: center center;
     }
 
     body::before {
@@ -93,6 +104,7 @@
 
     /* ===== HEADER ===== */
     .header { position: relative; }
+    .help-btn { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
     .user-bar {
       position: absolute; right: 0; top: 50%; transform: translateY(-50%);
       display: flex; align-items: center; gap: 10px;
@@ -104,6 +116,15 @@
       color: var(--acid-cyan); font-weight: 600; max-width: 180px;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
+    .user-name-btn { cursor: pointer; background: none; border: 1px dashed transparent; border-radius: var(--radius-sm); padding: 2px 6px; font: inherit; }
+    .user-name-btn::after { content: ' ✎'; font-size: 0.8em; opacity: 0.55; }
+    .user-name-btn:hover, .user-name-btn:focus-visible { border-color: rgba(6, 182, 212, 0.45); outline: none; }
+    .username-input {
+      background: var(--bg-surface); border: 1px solid rgba(6, 182, 212, 0.45);
+      border-radius: var(--radius-sm); color: var(--text-primary);
+      font: inherit; font-weight: 600; padding: 2px 6px; width: 150px;
+    }
+    .username-input:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.25); }
     .color-input {
       appearance: none; width: 28px; height: 28px; padding: 0;
       border: 1px solid rgba(6, 182, 212, 0.3); border-radius: 50%;
@@ -196,6 +217,8 @@
     .question-points { font-family: 'IBM Plex Mono', monospace; font-size: calc(0.65rem * var(--fs-scale)); color: var(--text-muted); }
     .question-countdown { font-family: 'IBM Plex Mono', monospace; font-size: calc(0.7rem * var(--fs-scale)); font-weight: 600; color: var(--acid-cyan); background: rgba(6, 182, 212, 0.1); border: 1px solid rgba(6, 182, 212, 0.25); border-radius: var(--radius-sm); padding: 3px 12px; min-width: 90px; text-align: center; display: none; }
     .question-countdown.visible { display: inline-block; animation: countdown-pulse 1s ease-in-out infinite; }
+    .question-timer { font-family: 'IBM Plex Mono', monospace; font-size: calc(0.7rem * var(--fs-scale)); font-weight: 600; color: var(--acid-cyan); background: rgba(6, 182, 212, 0.1); border: 1px solid rgba(6, 182, 212, 0.25); border-radius: var(--radius-sm); padding: 3px 10px; }
+    .question-timer.urgent { color: var(--danger); background: rgba(248, 113, 113, 0.12); border-color: rgba(248, 113, 113, 0.4); animation: countdown-pulse 0.5s ease-in-out infinite; }
     @keyframes countdown-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
     .question-text { font-family: 'Space Grotesk', sans-serif; font-size: calc(0.9rem * var(--fs-scale)); font-weight: 500; line-height: 1.5; color: var(--text-primary); margin-bottom: 14px; min-height: 2.8em; word-wrap: break-word; }
     .question-options { display: grid; grid-template-columns: 1fr; gap: 8px; }
@@ -261,6 +284,14 @@
     }
     .category-select:hover { border-color: var(--acid-cyan); background: var(--bg-elevated); }
     .category-select:focus { outline: none; border-color: var(--acid-cyan); box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.25); }
+    .ai-topic { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .ai-topic-input { flex: 1; min-width: 110px; font-family: 'IBM Plex Mono', monospace; font-size: calc(0.7rem * var(--fs-scale)); color: var(--text-primary); background: var(--bg-surface); border: 1px solid rgba(6, 182, 212, 0.2); border-radius: var(--radius-sm); padding: 8px 10px; transition: border-color var(--transition-fast); }
+    .ai-topic-input::placeholder { color: var(--text-muted); }
+    .ai-topic-input:focus { outline: none; border-color: var(--acid-cyan); }
+    .btn-ai { appearance: none; border: 1px solid rgba(167, 139, 250, 0.4); background: rgba(167, 139, 250, 0.12); color: var(--violet, #a78bfa); font-family: 'IBM Plex Mono', monospace; font-size: calc(0.68rem * var(--fs-scale)); font-weight: 600; padding: 8px 12px; border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; transition: background var(--transition-fast), border-color var(--transition-fast); }
+    .btn-ai:hover:not(:disabled) { background: rgba(167, 139, 250, 0.22); border-color: #a78bfa; }
+    .btn-ai:disabled { opacity: 0.55; cursor: wait; }
+    .ai-topic-status { width: 100%; font-family: 'IBM Plex Mono', monospace; font-size: calc(0.62rem * var(--fs-scale)); color: var(--text-muted); margin: 2px 0 0; min-height: 1em; }
 
     /* ===== AUTH (SOLO GOOGLE) ===== */
     .auth-overlay {
@@ -301,6 +332,14 @@
       color: var(--text-muted); margin-top: 12px;
     }
 
+    /* ===== HELP MODAL ===== */
+    .help-card { max-width: 480px; text-align: left; }
+    .help-card .auth-title { text-align: center; }
+    .help-list { list-style: none; display: flex; flex-direction: column; gap: 9px; font-family: 'Space Grotesk', sans-serif; font-size: calc(0.72rem * var(--fs-scale)); line-height: 1.45; color: var(--text-primary); }
+    .help-list strong { color: var(--acid-cyan); }
+    .help-list .debuff { color: var(--danger); }
+    .help-section { font-family: 'Space Grotesk', sans-serif; font-size: calc(0.6rem * var(--fs-scale)); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin-top: 10px; }
+
     /* ===== LEADERBOARD ===== */
     .leaderboard-card { max-width: 560px; }
     .leaderboard-filter { width: 100%; margin-bottom: 14px; }
@@ -325,7 +364,14 @@
     .canvas-wrapper:focus-within { box-shadow: 0 0 0 2px var(--acid-cyan), 0 24px 48px -12px rgba(0, 0, 0, 0.6), var(--glow-cyan); }
     .canvas-wrapper.game-over { box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.3), 0 24px 48px -12px rgba(0, 0, 0, 0.6), var(--glow-danger); animation: game-over-pulse 1.2s ease-out 2; }
     @keyframes game-over-pulse { 0%, 100% { box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.3), 0 24px 48px -12px rgba(0, 0, 0, 0.6), var(--glow-danger); } 50% { box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.5), 0 24px 48px -12px rgba(0, 0, 0, 0.6), 0 0 48px rgba(248, 113, 113, 0.4); } }
+    .canvas-wrapper.arena-expand { animation: arena-pulse 0.8s ease-out; }
+    @keyframes arena-pulse { 0% { box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.15), 0 24px 48px -12px rgba(0, 0, 0, 0.6), var(--glow-cyan); } 40% { box-shadow: 0 0 0 4px rgba(6, 182, 212, 0.7), 0 24px 48px -12px rgba(0, 0, 0, 0.6), 0 0 64px rgba(6, 182, 212, 0.45); } 100% { box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.15), 0 24px 48px -12px rgba(0, 0, 0, 0.6), var(--glow-cyan); } }
     canvas { display: block; background: #050a12; width: 100%; height: 100%; }
+
+    /* Arena expansion banner */
+    .arena-banner { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: var(--radius-md); background: rgba(10, 15, 26, 0.88); border: 1px solid rgba(6, 182, 212, 0.4); color: var(--acid-cyan); font-family: 'Space Grotesk', sans-serif; font-size: calc(0.85rem * var(--fs-scale)); font-weight: 700; letter-spacing: 0.03em; opacity: 0; pointer-events: none; z-index: 5; white-space: nowrap; }
+    .arena-banner.show { animation: arena-banner-pop 2.2s ease-out forwards; }
+    @keyframes arena-banner-pop { 0% { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(0.9); } 15% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } 75% { opacity: 1; transform: translateX(-50%) translateY(0); } 100% { opacity: 0; transform: translateX(-50%) translateY(-6px); } }
 
     /* Start Button Overlay - ON CANVAS */
     .start-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(10, 15, 26, 0.95); backdrop-filter: blur(4px); border-radius: var(--radius-lg); padding: 24px; text-align: center; gap: 16px; z-index: 10; transition: opacity var(--transition-normal), visibility var(--transition-normal); }
@@ -354,74 +400,88 @@
     .footer { animation: slide-up-fade 0.4s ease-out 240ms backwards; }
     .start-overlay { animation: scale-in 0.3s ease-out 220ms backwards; }
 
+    /* ===== TOUCH PAD (móvil / pantallas táctiles) ===== */
+    .touch-pad {
+      display: none;
+      grid-template-areas: ". up ." "left down right";
+      grid-template-columns: repeat(3, 64px);
+      grid-template-rows: repeat(2, 56px);
+      gap: 8px;
+      margin-top: 14px;
+      user-select: none; -webkit-user-select: none;
+    }
+    .touch-pad button {
+      appearance: none; border: 1px solid rgba(6, 182, 212, 0.35);
+      background: var(--bg-surface); color: var(--acid-cyan);
+      border-radius: var(--radius-md); font-size: 1.4rem; cursor: pointer;
+      box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.5), inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+      touch-action: manipulation;
+    }
+    .touch-pad button:active { background: var(--bg-elevated); transform: translateY(1px); }
+    .touch-pad .tp-up { grid-area: up; } .touch-pad .tp-down { grid-area: down; }
+    .touch-pad .tp-left { grid-area: left; } .touch-pad .tp-right { grid-area: right; }
+
     /* ===== RESPONSIVE ===== */
-    @media (max-width: 1300px) {
-      :root { --sidebar-width: 300px; --arena-size: 600px; }
-      body { grid-template-columns: var(--sidebar-width) 1fr var(--sidebar-width); gap: 10px; padding: 10px; }
+
+    /* Pantallas táctiles con layout de escritorio (tablets en landscape):
+       el D-pad aparece bajo el canvas; el área se reduce para que quepa. */
+    @media (pointer: coarse) {
+      .arena { flex-direction: column; }
+      .touch-pad { display: grid; }
+      .canvas-wrapper { touch-action: none; }
     }
-    @media (max-width: 1150px) {
-      :root { --sidebar-width: 260px; --arena-size: 540px; }
-      body { grid-template-columns: var(--sidebar-width) 1fr var(--sidebar-width); gap: 8px; padding: 8px; }
-      .sidebar-panel { padding: 16px 20px; }
-      .guide-text { font-size: calc(0.7rem * var(--fs-scale)); }
+    @media (pointer: coarse) and (min-width: 851px) and (min-height: 541px) {
+      :root { --arena-size: 540px; }
     }
-    @media (max-width: 1000px) {
-      :root { --sidebar-width: 220px; --arena-size: 480px; --header-height: 56px; --hud-height: 48px; --footer-height: 40px; }
-      body { grid-template-columns: var(--sidebar-width) 1fr var(--sidebar-width); gap: 6px; padding: 6px; }
-      .sidebar-panel { padding: 14px 16px; }
-      .question-text { font-size: calc(0.8rem * var(--fs-scale)); }
-      .option-btn { font-size: calc(0.7rem * var(--fs-scale)); padding: 8px 10px; }
-    }
-    @media (max-width: 850px) {
-      body { grid-template-columns: 1fr; grid-template-rows: auto auto auto 1fr auto; grid-template-areas: "header" "hud" "left-sidebar" "arena" "right-sidebar" "footer"; }
-      .left-sidebar, .right-sidebar { padding: 0; }
+
+    /* Móvil: columna única scrolleable, canvas fluido, preguntas como
+       bottom-sheet sobre el juego. */
+    @media (max-width: 850px), (max-height: 540px) {
+      html, body { overflow-x: hidden; overflow-y: auto; height: auto; min-height: 100%; }
+      body { display: block; padding: 10px 10px 24px; }
+      #stage {
+        display: flex; flex-direction: column;
+        width: 100%; height: auto;
+        gap: 10px; padding: 0;
+        transform: none !important;
+      }
+      .header { flex-direction: column; min-height: 48px; gap: 6px; }
+      .help-btn { position: static; transform: none; }
+      .user-bar { position: static; transform: none; flex-wrap: wrap; justify-content: center; }
+      .hud-inner { flex-wrap: wrap; justify-content: center; gap: 4px 12px; padding: 6px 10px; }
+      .hud-separator { display: none; }
+      .arena { min-height: 0; }
+      .canvas-wrapper {
+        width: min(94vw, 56vh); height: min(94vw, 56vh);
+        width: min(94vw, 56dvh); height: min(94vw, 56dvh);
+      }
+      /* El panel de preguntas se convierte en bottom-sheet */
+      .left-sidebar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; padding: 10px; pointer-events: none; display: block; }
+      .question-panel { max-width: 480px; margin: 0 auto; box-shadow: 0 -12px 40px -8px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(6, 182, 212, 0.15); }
+      .right-sidebar.hidden { display: none; }
       .sidebar-panel { max-width: 100%; width: 100%; }
       .guide-box { max-width: 100%; }
-    }
-    @media (max-height: 720px) {
-      :root { --header-height: 48px; --hud-height: 44px; --footer-height: 36px; --arena-size: 460px; }
-      body { padding: 8px; gap: 6px; }
-      .sidebar-panel { padding: 12px 16px; }
+      .footer { display: none; }
+      .touch-pad { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 52px); }
+      .leaderboard-card { max-height: 86vh; max-height: 86dvh; overflow-y: auto; }
+      .lb-table { font-size: calc(0.62rem * var(--fs-scale)); }
     }
   </style>
 </head>
 <body>
+  <div id="stage">
   <!-- HEADER -->
   <header class="header" role="banner">
+    <button class="btn-ghost help-btn" id="helpBtn" type="button">❓ Cómo jugar</button>
     <h1 class="title">Edu Snake</h1>
     <div class="user-bar" id="userBar" hidden>
       <input type="color" id="snakeColor" class="color-input" value="#22c55e" aria-label="Color de la serpiente" title="Color de la serpiente">
-      <span class="user-name" id="userName"></span>
+      <button class="user-name user-name-btn" id="userName" type="button" title="Editar nombre de jugador"></button>
+      <input type="text" id="userNameInput" class="username-input" maxlength="20" autocomplete="off" spellcheck="false" hidden aria-label="Nombre de jugador">
       <button class="btn-ghost" id="leaderboardBtn" type="button">🏆 Ranking</button>
       <button class="btn-ghost" id="logoutBtn" type="button">Cerrar Sesión</button>
     </div>
   </header>
-
-  <!-- AUTH SCREEN (SOLO GOOGLE) -->
-  <div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authTitle">
-    <div class="auth-card">
-      <h2 class="auth-title" id="authTitle">Inicia sesión para jugar</h2>
-      <a class="btn-google" id="googleLogin" href="/auth/login">Continuar con Google</a>
-      <p class="auth-error" id="authError" role="alert"></p>
-      <p class="auth-hint">Solo se admite el inicio de sesión con Google. La sesión se guarda en una cookie segura.</p>
-    </div>
-  </div>
-
-  <!-- LEADERBOARD OVERLAY -->
-  <div class="auth-overlay" id="leaderboardOverlay" role="dialog" aria-modal="true" aria-labelledby="leaderboardTitle" hidden>
-    <div class="auth-card leaderboard-card">
-      <h2 class="auth-title" id="leaderboardTitle">🏆 Ranking global</h2>
-      <select id="leaderboardCategory" class="category-select leaderboard-filter" aria-label="Filtrar ranking por temática"></select>
-      <table class="lb-table">
-        <thead>
-          <tr><th>#</th><th>Jugador</th><th>Pts</th><th>Temática</th><th>Fecha</th></tr>
-        </thead>
-        <tbody id="leaderboardBody"></tbody>
-      </table>
-      <p class="auth-error" id="leaderboardError" role="alert"></p>
-      <button class="btn-primary auth-submit" id="leaderboardClose" type="button">Cerrar</button>
-    </div>
-  </div>
 
   <!-- HUD / SCORE BOARD -->
   <section class="hud" aria-label="Puntuación y estado" role="region">
@@ -440,6 +500,11 @@
         <span class="hud-label">Categoría</span>
         <span id="currentCategory" class="hud-value" style="text-transform: capitalize;">General</span>
       </div>
+      <div class="hud-separator" aria-hidden="true"></div>
+      <div class="hud-item">
+        <span class="hud-label">Efecto</span>
+        <span id="powerupStatus" class="hud-value hud-value--accent">—</span>
+      </div>
     </div>
   </section>
 
@@ -450,6 +515,7 @@
         <div class="question-meta">
           <span id="questionMeta" class="difficulty-badge"></span>
           <span id="questionPoints" class="question-points"></span>
+          <span id="questionTimer" class="question-timer" hidden>⏱ 5s</span>
         </div>
         <div id="questionCountdown" class="question-countdown" hidden>Reanudando en 3s</div>
       </div>
@@ -462,12 +528,21 @@
   <main class="arena" role="main">
     <div class="canvas-wrapper" id="canvasWrapper" tabindex="0" role="application" aria-label="Tablero de juego Snake">
       <canvas id="gameCanvas" aria-hidden="true"></canvas>
-      
+      <div class="arena-banner" id="arenaBanner" role="status" aria-live="polite"></div>
+
       <!-- Start Button OVER CANVAS -->
       <section class="start-overlay" id="startOverlay" role="dialog" aria-modal="true" aria-labelledby="startTitle">
         <h2 id="startTitle" class="start-title">Edu Snake</h2>
         <button id="startBtn" class="btn-primary" type="button">Iniciar Juego</button>
       </section>
+    </div>
+
+    <!-- D-pad táctil (visible solo en pointer: coarse / móvil) -->
+    <div class="touch-pad" id="touchPad" aria-label="Controles táctiles">
+      <button type="button" class="tp-up" data-dir="up" aria-label="Arriba">▲</button>
+      <button type="button" class="tp-left" data-dir="left" aria-label="Izquierda">◀</button>
+      <button type="button" class="tp-down" data-dir="down" aria-label="Abajo">▼</button>
+      <button type="button" class="tp-right" data-dir="right" aria-label="Derecha">▶</button>
     </div>
   </main>
 
@@ -478,12 +553,19 @@
         Come la comida → responde preguntas → gana puntos
         <br><strong>Fácil: +1/-1</strong> · <strong>Media: +3/-3</strong> · <strong>Difícil: +5/-5</strong>
         <br>La arena crece cada 10 pts (máx 64×64). Nunca se reduce.
+        <br>Powerups: <strong>⚡ turbo</strong> · <strong>🛡 invencible</strong> — Trampas: <strong>🙃 invertidos</strong> · <strong>✌️ doble toque</strong> · <strong>🍏 −5 pts</strong>
       </p>
       <div class="category-picker">
         <label for="categorySelect">Temática</label>
         <select id="categorySelect" class="category-select" aria-label="Seleccionar categoría de preguntas">
           <!-- Populated by JS -->
         </select>
+        <div class="ai-topic">
+          <input type="text" id="customTopicInput" class="ai-topic-input" maxlength="60"
+                 placeholder="O cualquier tema…" aria-label="Tema personalizado para preguntas con IA">
+          <button type="button" id="generateTopicBtn" class="btn-ai">✨ Generar con IA</button>
+          <p id="aiTopicStatus" class="ai-topic-status" role="status"></p>
+        </div>
       </div>
     </div>
   </aside>
@@ -496,8 +578,59 @@
       <kbd>1</kbd>–<kbd>4</kbd> <span class="sep">·</span> Responder
       <span class="sep">·</span>
       <kbd>Space</kbd> <span class="sep">·</span> Iniciar / Reiniciar
+      <span class="sep">·</span> Powerups: ⚡ velocidad · 🛡 invencible
     </div>
   </footer>
+  </div><!-- /#stage -->
+
+  <!-- AUTH SCREEN (EMAIL OTP VÍA COGNITO) -->
+  <div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <div class="auth-card">
+      <h2 class="auth-title" id="authTitle">Inicia sesión para jugar</h2>
+      <a class="btn-google" id="loginBtn" href="/auth/login">Continuar con Email</a>
+      <p class="auth-error" id="authError" role="alert"></p>
+      <p class="auth-hint">Te enviamos un código de un solo uso a tu email. Sin contraseñas. La sesión se guarda en una cookie segura.</p>
+    </div>
+  </div>
+
+  <!-- HELP / CÓMO JUGAR -->
+  <div class="auth-overlay" id="helpOverlay" role="dialog" aria-modal="true" aria-labelledby="helpTitle" hidden>
+    <div class="auth-card help-card">
+      <h2 class="auth-title" id="helpTitle">¿Cómo jugar?</h2>
+      <ul class="help-list">
+        <li>🍎 <strong>Come la comida</strong>: el juego se pausa y tienes <strong>⏱ 5 segundos</strong> para responder — si se agota, cuenta como fallo. Acertar suma y la serpiente crece tantos segmentos como puntos ganes; fallar resta (Fácil ±1 · Media ±3 · Difícil ±5).</li>
+        <li>🚀 <strong>Cada acierto acelera</strong> levemente la serpiente: ¡la dificultad sube contigo!</li>
+        <li>✨ <strong>Tema personalizado con IA</strong>: escribe cualquier tema junto al selector y Amazon Bedrock genera preguntas al instante.</li>
+        <li>📐 <strong>La arena crece</strong> cada 10 pts (16×16 → 64×64) y nunca se reduce.</li>
+        <li class="help-section">Powerups beneficiosos</li>
+        <li>⚡ <strong>Turbo</strong>: la serpiente acelera durante unos segundos.</li>
+        <li>🛡 <strong>Invencible</strong>: atraviesas las paredes (sales por el otro lado) y tu propio cuerpo.</li>
+        <li class="help-section">¡Cuidado con estos!</li>
+        <li><span class="debuff">🙃 <strong>Controles invertidos</strong>: las direcciones van al revés.</span></li>
+        <li><span class="debuff">✌️ <strong>Doble toque</strong>: hay que pulsar 2 veces la misma dirección para girar.</span></li>
+        <li><span class="debuff">🍏 <strong>Manzana trampa</strong>: resta 5 puntos al comerla — ¡esquívala!</span></li>
+        <li class="help-section">Controles</li>
+        <li>⌨️ Flechas o swipe para moverte · 1–4 para responder · Espacio o tap para iniciar/reiniciar.</li>
+      </ul>
+      <button class="btn-primary auth-submit" id="helpClose" type="button">Entendido</button>
+    </div>
+  </div>
+
+  <!-- LEADERBOARD OVERLAY -->
+  <div class="auth-overlay" id="leaderboardOverlay" role="dialog" aria-modal="true" aria-labelledby="leaderboardTitle" hidden>
+    <div class="auth-card leaderboard-card">
+      <h2 class="auth-title" id="leaderboardTitle">🏆 Ranking global</h2>
+      <select id="leaderboardCategory" class="category-select leaderboard-filter" aria-label="Filtrar ranking por temática"></select>
+      <table class="lb-table">
+        <thead>
+          <tr><th>#</th><th>Jugador</th><th>Pts</th><th>Temática</th><th>Fecha</th></tr>
+        </thead>
+        <tbody id="leaderboardBody"></tbody>
+      </table>
+      <p class="auth-error" id="leaderboardError" role="alert"></p>
+      <button class="btn-primary auth-submit" id="leaderboardClose" type="button">Cerrar</button>
+    </div>
+  </div>
 
   <script type="module" src="game.js"></script>
 </body>

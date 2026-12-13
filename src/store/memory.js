@@ -20,6 +20,13 @@ export function createMemoryStore() {
       return true;
     },
 
+    async updateUsername(sub, username) {
+      const user = users.get(sub);
+      if (!user) return false;
+      user.username = username;
+      return true;
+    },
+
     async addScore({ score, category, username, snakeColor, createdAt = new Date().toISOString() }) {
       scores.push({ score, category, username, snakeColor, createdAt });
       return { score, category };

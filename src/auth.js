@@ -44,11 +44,14 @@ function codeChallenge(verifier) {
 }
 
 // COGNITO_DOMAIN puede venir con o sin esquema según el entorno.
+// IDENTITY_PROVIDER es opcional: con email OTP no hay IdP externo; si se
+// reactiva Google basta definir la env var, sin tocar código.
 export function cognitoConfig(env = process.env) {
   const rawDomain = env.COGNITO_DOMAIN;
   return {
     userPoolId: env.USER_POOL_ID,
     clientId: env.USER_POOL_CLIENT_ID,
+    identityProvider: env.IDENTITY_PROVIDER,
     domain: rawDomain
       ? (rawDomain.startsWith('http') ? rawDomain : `https://${rawDomain}`).replace(/\/$/, '')
       : undefined,
@@ -109,7 +112,6 @@ export function createAuthRoutes({ config, verifyToken, exchangeCode: exchange =
     res.cookie(NONCE_COOKIE, nonce, cookieOptions);
 
     const params = new URLSearchParams({
-      identity_provider: 'Google',
       response_type: 'code',
       client_id: config.clientId,
       redirect_uri: `${requestBaseUrl(req)}/auth/callback`,
@@ -119,6 +121,7 @@ export function createAuthRoutes({ config, verifyToken, exchangeCode: exchange =
       code_challenge: codeChallenge(verifier),
       code_challenge_method: 'S256',
     });
+    if (config.identityProvider) params.set('identity_provider', config.identityProvider);
     res.redirect(`${config.domain}/oauth2/authorize?${params}`);
   });
 
