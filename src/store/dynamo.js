@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateCommand,
@@ -84,14 +85,14 @@ export function createDynamoStore({
     },
 
     async addScore({ score, category, username, snakeColor, createdAt = new Date().toISOString() }) {
-      // shortcut: dos scores del mismo usuario con igual puntaje en el mismo
-      // milisegundo comparten SK y el último pisa al anterior; el contrato del
-      // PLAN fija este SK, migrar a un sufijo aleatorio si importa.
+      // Sufijo aleatorio al final del SK: dos scores idénticos en el mismo
+      // milisegundo ya no se pisan entre sí y el orden lexicográfico se
+      // mantiene (score → createdAt → username → uuid).
       await doc.send(new PutCommand({
         TableName: scoresTable,
         Item: {
           pk: `CATEGORY#${category}`,
-          sk: scoreKey(score, createdAt, username),
+          sk: `${scoreKey(score, createdAt, username)}#${randomUUID().slice(0, 8)}`,
           score,
           category,
           username,

@@ -110,7 +110,8 @@ export class SnakeStack extends cdk.Stack {
         COGNITO_DOMAIN: domain.baseUrl(),
         USERS_TABLE: usersTable.tableName,
         SCORES_TABLE: scoresTable.tableName,
-        BEDROCK_MODEL_ID: 'us.amazon.nova-pro-v1:0',
+        // Cambiable sin tocar código: cdk deploy -c bedrockModel=<model-id>
+        BEDROCK_MODEL_ID: this.node.tryGetContext('bedrockModel') ?? 'us.amazon.nova-pro-v1:0',
         AWS_NODEJS_CONNECTION_REUSE_ENABLED: '1',
       },
       // lambda.js usa top-level await: ESM obligatorio. Todo se bundlea para
