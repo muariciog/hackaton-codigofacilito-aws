@@ -42,8 +42,13 @@ describe('parseQuestions (Bedrock)', () => {
     assert.equal(out.easy[0].a, 'Azul'); // normalizada al texto exacto de la opción
   });
 
-  it('difficulty desconocida cae en easy', () => {
-    const items = [{ difficulty: 'extreme', q: 'X', a: 'a', options: ['a', 'b', 'c', 'd'] }];
-    assert.equal(parseQuestions(JSON.stringify(items)).easy.length, 1);
+  it('descarta items con difficulty inválida (no sesga la distribución)', () => {
+    const items = [
+      { difficulty: 'extreme', q: 'X', a: 'a', options: ['a', 'b', 'c', 'd'] },
+      { difficulty: 'HARD', q: 'Y', a: 'a', options: ['a', 'b', 'c', 'd'] }, // mayúsculas: se normaliza
+    ];
+    const out = parseQuestions(JSON.stringify(items));
+    assert.equal(out.easy.length, 0);
+    assert.equal(out.hard.length, 1);
   });
 });

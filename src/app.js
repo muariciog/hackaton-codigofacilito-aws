@@ -3,7 +3,7 @@ import cookieParser from 'cookie-parser';
 import { existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { CATEGORIES } from '../public/questions.js';
+import { QUESTIONS } from '../public/questions.js';
 import { createAuthRoutes, createRequireAuth } from './auth.js';
 
 // Local: src/../public. En la Lambda todo queda bundleado en index.mjs en la
@@ -14,8 +14,9 @@ const DEFAULT_COLOR = '#22c55e';
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 // 3-20 caracteres: letras/dígitos unicode + espacio, punto, guion y underscore.
 const USERNAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{2,19}$/u;
-// 'custom': categoría dinámica de preguntas generadas con IA (Bedrock).
-const VALID_CATEGORIES = new Set([...CATEGORIES.map(c => c.id), 'custom']);
+// Categorías válidas derivadas del banco (fuente única de verdad) + 'custom'
+// para las preguntas dinámicas generadas con IA (Bedrock).
+const VALID_CATEGORIES = new Set([...Object.keys(QUESTIONS), 'custom']);
 // Anti prompt-injection: el tema solo admite letras/números unicode y
 // puntuación básica — sin comillas, backslashes ni delimitadores que puedan
 // romper la plantilla del prompt.
@@ -33,6 +34,19 @@ export function createApp({ store, verifyToken, authConfig = {}, exchangeCode, g
   app.use(cookieParser());
   app.use(express.static(PUBLIC_DIR));
   app.use(createAuthRoutes({ config: authConfig, verifyToken, exchangeCode }));
+
+  // Mitigación CSRF parcial: un POST cross-site desde un navegador siempre
+  // lleva Origin; si viene y no coincide con el host se rechaza. Los clientes
+  // no-browser (curl, tests) pueden omitir Origin — se permite.
+  app.use('/api', (req, res, next) => {
+    if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) return next();
+    const origin = req.headers.origin;
+    if (!origin) return next();
+    try {
+      if (new URL(origin).host === req.headers.host) return next();
+    } catch { /* origin malformado */ }
+    res.status(403).json({ error: 'Origen no permitido' });
+  });
 
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok' });

@@ -468,3 +468,39 @@ describe('API — Generación IA: errores y categoría custom', () => {
     assert.equal(rows[0].username, 'User aiuser');
   });
 });
+
+describe('API — Origin check (CSRF parcial)', () => {
+  beforeEach(() => startApp());
+
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  });
+
+  it('rechaza POST con Origin de otro host (403)', async () => {
+    const res = await request('/api/scores', {
+      method: 'POST',
+      cookies: session('csrfuser'),
+      headers: { Origin: 'https://evil.example.com' },
+      body: JSON.stringify({ score: 5, category: 'general' }),
+    });
+    assert.equal(res.status, 403);
+  });
+
+  it('permite POST con Origin del mismo host o sin Origin', async () => {
+    await request('/api/me', { cookies: session('csrfuser') });
+    const sameOrigin = await request('/api/scores', {
+      method: 'POST',
+      cookies: session('csrfuser'),
+      headers: { Origin: base },
+      body: JSON.stringify({ score: 5, category: 'general' }),
+    });
+    assert.equal(sameOrigin.status, 201);
+    const noOrigin = await request('/api/scores', {
+      method: 'POST',
+      cookies: session('csrfuser'),
+      body: JSON.stringify({ score: 6, category: 'general' }),
+    });
+    assert.equal(noOrigin.status, 201);
+  });
+});
