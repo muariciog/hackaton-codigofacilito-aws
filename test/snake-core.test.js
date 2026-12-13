@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getGridSize, createGame, stepGame, setDirection, answerQuestion,
-  POWERUP_TYPES, POWERUP_TTL_TICKS, POWERUP_EFFECT_TICKS, TRAP_SCORE_PENALTY,
+  POWERUP_TYPES, POWERUP_TTL_TICKS, DEBUFF_TTL_TICKS, TRAP_SCORE_PENALTY,
+  BUFF_EFFECT_TICKS, DEBUFF_EFFECT_TICKS, DEBUFF_TYPES,
 } from '../public/snake-core.js';
 
 describe('Snake Core Logic & Arena Progression', () => {
@@ -130,12 +131,12 @@ describe('Snake Core Logic & Arena Progression', () => {
     };
     const next = stepGame(start, () => 1);
     assert.equal(next.powerup, null);
-    assert.equal(next.effects.speed, POWERUP_EFFECT_TICKS);
+    assert.equal(next.effects.speed, BUFF_EFFECT_TICKS);
     assert.equal(next.pendingQuestion, null);
     assert.equal(next.snake.length, 2); // no crece
     // El efecto corre hacia abajo con cada tick
     const later = stepGame({ ...next, powerup: null }, () => 1);
-    assert.equal(later.effects.speed, POWERUP_EFFECT_TICKS - 1);
+    assert.equal(later.effects.speed, BUFF_EFFECT_TICKS - 1);
   });
 
   it('invincibility lets the snake wrap through walls instead of dying', () => {
@@ -200,10 +201,10 @@ describe('Snake Core Logic & Arena Progression', () => {
       effects: { speed: 0, invincible: 0, inverse: 0, doubletap: 0 },
     };
     const inv = stepGame({ ...base, powerup: { x: 6, y: 5, type: 'inverse', ttl: 50 } }, () => 1);
-    assert.equal(inv.effects.inverse, POWERUP_EFFECT_TICKS);
+    assert.equal(inv.effects.inverse, DEBUFF_EFFECT_TICKS);
     assert.equal(inv.effects.doubletap, 0);
     const dt = stepGame({ ...base, powerup: { x: 6, y: 5, type: 'doubletap', ttl: 50 } }, () => 1);
-    assert.equal(dt.effects.doubletap, POWERUP_EFFECT_TICKS);
+    assert.equal(dt.effects.doubletap, DEBUFF_EFFECT_TICKS);
     assert.equal(dt.effects.inverse, 0);
   });
 
@@ -217,7 +218,7 @@ describe('Snake Core Logic & Arena Progression', () => {
       powerup: null,
       effects: { speed: 0, invincible: 0, inverse: 0, doubletap: 0 },
     };
-    // rand secuencial: 0 → spawnea; 0.9 → roll 90 → 'trap' (pesos 84-100); posición (0,0)
+    // rand secuencial: 0 → spawnea; 0.9 → roll 90 → 'trap' (pesos 72-100); posición (0,0)
     const vals = [0, 0.9, 0, 0];
     const withTrap = stepGame(start, () => vals.shift() ?? 0);
     assert.equal(withTrap.powerup?.type, 'trap');
@@ -254,6 +255,50 @@ describe('Snake Core Logic & Arena Progression', () => {
     state = answerQuestion(state, false);
     assert.equal(state.growthPending, 0);
     assert.equal(state.correctAnswers, 0);
+  });
+
+  it('wrong answer applies a random debuff (inverse or doubletap)', () => {
+    const base = {
+      ...createGame(0),
+      score: 5,
+      pendingQuestion: { question: { q: 'x', options: ['a'], a: 'a' }, difficulty: 'easy' },
+    };
+    // rand → primer debuff ('inverse') / último ('doubletap')
+    const inv = answerQuestion(base, false, () => 0);
+    assert.equal(inv.debuffApplied, 'inverse');
+    assert.equal(inv.effects.inverse, DEBUFF_EFFECT_TICKS);
+    const dbl = answerQuestion(base, false, () => 0.99);
+    assert.equal(dbl.debuffApplied, 'doubletap');
+    assert.equal(dbl.effects.doubletap, DEBUFF_EFFECT_TICKS);
+    // Respuesta correcta: sin debuff
+    const ok = answerQuestion(base, true, () => 0);
+    assert.equal(ok.debuffApplied, null);
+    assert.equal(ok.effects.inverse, 0);
+    assert.equal(ok.effects.doubletap, 0);
+    // Solo hay debuffs en DEBUFF_TYPES
+    assert.deepEqual(DEBUFF_TYPES.sort(), ['doubletap', 'inverse']);
+  });
+
+  it('debuff pickups live longer on screen than buffs', () => {
+    // rand: 0 → spawnea; el roll de tipo decide buff vs debuff
+    const base = {
+      ...createGame(0),
+      snake: [{ x: 5, y: 5 }],
+      direction: { x: 1, y: 0 },
+      lastSteppedDir: { x: 1, y: 0 },
+      food: { x: 10, y: 10 },
+      powerup: null,
+      effects: { speed: 0, invincible: 0, inverse: 0, doubletap: 0 },
+    };
+    const buffVals = [0, 0, 0, 0];       // roll 0 → 'speed' (buff)
+    const buff = stepGame(base, () => buffVals.shift() ?? 0);
+    assert.equal(buff.powerup.ttl, POWERUP_TTL_TICKS);
+    const debuffVals = [0, 0.5, 0, 0];   // roll 50 → 'doubletap' (debuff)
+    const debuff = stepGame(base, () => debuffVals.shift() ?? 0);
+    assert.equal(debuff.powerup.type, 'doubletap');
+    assert.equal(debuff.powerup.ttl, DEBUFF_TTL_TICKS);
+    assert(DEBUFF_TTL_TICKS > POWERUP_TTL_TICKS);
+    assert(DEBUFF_EFFECT_TICKS > BUFF_EFFECT_TICKS);
   });
 
   it('prevents neck collision when rapid turning', () => {

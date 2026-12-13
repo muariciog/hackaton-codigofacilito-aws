@@ -95,11 +95,11 @@ function checkThemeUnlocks() {
     if (!t.unlockScore || owned.has(t.id) || toastedThemes.has(t.id)) continue;
     if (gameState.score >= t.unlockScore) {
       toastedThemes.add(t.id);
-      showUnlockToast(`🎨 ¡Tema desbloqueado: ${t.icon} ${t.name}!`);
+      showToast(`🎨 ¡Tema desbloqueado: ${t.icon} ${t.name}!`);
     }
   }
 }
-function showUnlockToast(text) {
+function showToast(text) {
   if (!unlockToastEl) return;
   unlockToastEl.textContent = text;
   unlockToastEl.classList.add('show');
@@ -417,7 +417,15 @@ function submitAnswer(chosenOption, clickedBtn) {
   countdownTimer = setInterval(() => {
     countdownSeconds -= 1;
     if (countdownSeconds > 0) questionCountdownEl.textContent = resumeLabel();
-    else { clearCountdown(); gameState = answerQuestion(gameState, isCorrect); lastTime = performance.now(); accumulator = 0; updateUI(); }
+    else {
+      clearCountdown();
+      gameState = answerQuestion(gameState, isCorrect);
+      if (gameState.debuffApplied) {
+        const d = POWERUP_STYLE[gameState.debuffApplied];
+        showToast(`${d.icon} ¡Penalización! ${d.label}`);
+      }
+      lastTime = performance.now(); accumulator = 0; updateUI();
+    }
   }, 1000);
 }
 
